@@ -25,14 +25,14 @@ import utils
 # ---------------------------------------------------------------------------
 st.set_page_config(
     page_title="Safranbolu Land Valuation DSS | CME434",
-    page_icon="🗺️",
+    page_icon=":material/map:",
     layout="wide",
     initial_sidebar_state="expanded",
 )
 
 # 1. Persistent Sidebar (shown on every page)
 with st.sidebar:
-    st.markdown("### 🎓 CME434 - GIS Final Project")
+    st.markdown("### :material/school: CME434 - GIS Final Project")
     st.markdown("**Karabük University**")
     st.caption("Department of Computer Engineering")
     st.divider()
@@ -50,8 +50,9 @@ with st.sidebar:
 
 # 2. Mandatory Disclaimer Banner (shown at the top of every page)
 st.warning(
-    "⚠️ **Disclaimer:** Results shown in this application are for guidance only "
-    "and do NOT constitute an official appraisal by a licensed valuation expert."
+    "**Disclaimer:** Results shown in this application are for guidance only "
+    "and do NOT constitute an official appraisal by a licensed valuation expert.",
+    icon=":material/info:",
 )
 
 CUSTOM_CSS = """
@@ -60,13 +61,26 @@ CUSTOM_CSS = """
         padding-top: 1.1rem;
         padding-bottom: 2rem;
     }
+    /* Unified calm Slate-Teal monochrome styling for all Material icons */
+    span[data-testid="stIconMaterial"],
+    .stMarkdown span[data-testid="stIconMaterial"],
+    [data-testid="stSidebar"] span[data-testid="stIconMaterial"] {
+        color: #356070 !important;
+        vertical-align: middle;
+    }
+    button[kind="primary"] span[data-testid="stIconMaterial"] {
+        color: #ffffff !important;
+    }
+    button[kind="secondary"] span[data-testid="stIconMaterial"] {
+        color: #356070 !important;
+    }
     .header-card {
-        background: linear-gradient(135deg, #0f2942 0%, #1b4965 65%, #2a6f97 100%);
-        color: #ffffff;
+        background: linear-gradient(135deg, #1b3644 0%, #2b5063 60%, #3d6d7d 100%);
+        color: #f8fafc;
         padding: 1rem 1.35rem;
         border-radius: 12px;
         margin-bottom: 0.75rem;
-        box-shadow: 0 4px 14px rgba(15, 41, 66, 0.16);
+        box-shadow: 0 4px 14px rgba(27, 54, 68, 0.14);
     }
     .header-title {
         font-size: 1.32rem;
@@ -76,14 +90,14 @@ CUSTOM_CSS = """
     }
     .header-subtitle {
         font-size: 0.88rem;
-        opacity: 0.92;
+        opacity: 0.9;
         margin-top: 0.25rem;
     }
     .mode-pill-demo {
         display: inline-block;
-        background: #fff3cd;
-        color: #7c4a03;
-        border: 1px solid #f5c26b;
+        background: #f3efe6;
+        color: #6b532e;
+        border: 1px solid #d6c5a3;
         padding: 0.18rem 0.65rem;
         border-radius: 999px;
         font-size: 0.78rem;
@@ -92,66 +106,50 @@ CUSTOM_CSS = """
     }
     .mode-pill-real {
         display: inline-block;
-        background: #d1fae5;
-        color: #065f46;
-        border: 1px solid #34d399;
+        background: #e6f1ee;
+        color: #27594f;
+        border: 1px solid #9cc2b8;
         padding: 0.18rem 0.65rem;
         border-radius: 999px;
         font-size: 0.78rem;
         font-weight: 700;
         letter-spacing: 0.02em;
     }
-    .disclaimer-banner {
-        background: #fff8e6;
-        border-left: 5px solid #d97706;
-        color: #78350f;
-        padding: 0.62rem 1rem;
-        border-radius: 8px;
-        font-size: 0.87rem;
-        margin-bottom: 1rem;
-    }
-    .sidebar-brand {
-        background: #f0f5fa;
-        border: 1px solid #d5e2ee;
-        border-radius: 10px;
-        padding: 0.85rem 0.95rem;
-        margin-bottom: 0.85rem;
-        font-size: 0.82rem;
-        line-height: 1.48;
-        color: #16324f;
-    }
-    .sidebar-brand h4 {
-        margin: 0 0 0.4rem 0;
-        font-size: 0.94rem;
-        color: #0f2942;
-    }
     .verdict-under {
-        background: #ecfdf5;
-        border: 2px solid #10b981;
+        background: #f1f7f5;
+        border: 1.5px solid #5e9688;
+        border-left: 5px solid #3c7568;
         border-radius: 12px;
         padding: 1rem 1.2rem;
-        color: #065f46;
+        color: #234d44;
     }
     .verdict-fair {
-        background: #eff6ff;
-        border: 2px solid #3b82f6;
+        background: #f2f6f9;
+        border: 1.5px solid #6e92ad;
+        border-left: 5px solid #356070;
         border-radius: 12px;
         padding: 1rem 1.2rem;
-        color: #1e3a8a;
+        color: #1f3c4d;
     }
     .verdict-over {
-        background: #fef2f2;
-        border: 2px solid #ef4444;
+        background: #faf3f3;
+        border: 1.5px solid #bd8888;
+        border-left: 5px solid #965757;
         border-radius: 12px;
         padding: 1rem 1.2rem;
-        color: #991b1b;
+        color: #633535;
     }
     .info-card {
-        background: #f8fafc;
-        border: 1px solid #e2e8f0;
+        background: #f8fafb;
+        border: 1px solid #dce5ec;
         border-radius: 10px;
-        padding: 0.85rem 1rem;
+        padding: 0.9rem 1rem;
         margin-bottom: 0.65rem;
+    }
+    .inline-svg {
+        display: inline-block;
+        vertical-align: -2px;
+        margin-right: 6px;
     }
 </style>
 """
@@ -159,30 +157,89 @@ st.markdown(CUSTOM_CSS, unsafe_allow_html=True)
 
 
 # ---------------------------------------------------------------------------
-# Color & Formatting Helpers
+# Color & Formatting Helpers (Calm Unified Slate-Teal Cartographic Palette)
 # ---------------------------------------------------------------------------
 VALUE_CLASS_COLORS: Dict[str, str] = {
-    "Very Low (<70)": "#2b83ba",
-    "Low (70–90)": "#74add1",
-    "Medium (90–115)": "#fdae61",
-    "High (115–145)": "#f46d43",
-    "Very High (>145)": "#d7191c",
+    "Very Low (<70)": "#b8cdd9",
+    "Low (70–90)": "#86adc2",
+    "Medium (90–115)": "#55849c",
+    "High (115–145)": "#345e75",
+    "Very High (>145)": "#1d3c4f",
 }
 
 VALUE_CLASS_ORDER: List[str] = list(VALUE_CLASS_COLORS.keys())
 
+NAV_OPTIONS: List[str] = [
+    ":material/map: Valuation Map & Price Index",
+    ":material/balance: Fair-Price Check (Buyers)",
+    ":material/workspace_premium: Search & Best-Value Listings",
+    ":material/tune: What-If Scenario Simulation",
+    ":material/upload_file: Upload Data & Retrain Model",
+    ":material/download: Download Valuation Results",
+]
+
+
+def _inline_svg_pin(color: str = "#356070", size: int = 16) -> str:
+    return (
+        f'<svg class="inline-svg" width="{size}" height="{size}" viewBox="0 0 24 24" '
+        f'fill="none" stroke="{color}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">'
+        f'<path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg>'
+    )
+
+
+def _inline_svg_target(color: str = "#356070", size: int = 16) -> str:
+    return (
+        f'<svg class="inline-svg" width="{size}" height="{size}" viewBox="0 0 24 24" '
+        f'fill="none" stroke="{color}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">'
+        f'<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3"/>'
+        f'<line x1="12" y1="2" x2="12" y2="5"/><line x1="12" y1="19" x2="12" y2="22"/>'
+        f'<line x1="2" y1="12" x2="5" y2="12"/><line x1="19" y1="12" x2="22" y2="12"/></svg>'
+    )
+
+
+def _inline_svg_badge(color: str = "#356070", size: int = 18) -> str:
+    return (
+        f'<svg class="inline-svg" width="{size}" height="{size}" viewBox="0 0 24 24" '
+        f'fill="none" stroke="{color}" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">'
+        f'<circle cx="12" cy="12" r="9"/><polyline points="9 12 11 14 15 10"/></svg>'
+    )
+
+
+def _folium_calm_pin(color: str = "#356070", label: str = "") -> folium.DivIcon:
+    """Create a calm, unified minimalist SVG map pin or numbered badge for Folium."""
+    if label:
+        html = (
+            f'<div style="width:26px;height:26px;border-radius:50%;'
+            f'background:{color};border:2px solid #ffffff;'
+            f'box-shadow:0 2px 6px rgba(15,23,42,0.28);'
+            f'color:#ffffff;font-family:Segoe UI,Arial,sans-serif;'
+            f'font-size:11px;font-weight:700;display:flex;'
+            f'align-items:center;justify-content:center;">{label}</div>'
+        )
+        return folium.DivIcon(html=html, icon_size=(26, 26), icon_anchor=(13, 13))
+
+    svg = (
+        f'<svg width="26" height="34" viewBox="0 0 26 34" xmlns="http://www.w3.org/2000/svg" '
+        f'style="filter:drop-shadow(0 2px 4px rgba(15,23,42,0.28));">'
+        f'<path d="M13 1C6.9 1 2 5.9 2 12c0 8.2 11 20 11 20s11-11.8 11-20C24 5.9 19.1 1 13 1z" '
+        f'fill="{color}" stroke="#ffffff" stroke-width="2"/>'
+        f'<circle cx="13" cy="12" r="4.2" fill="#ffffff"/>'
+        f'</svg>'
+    )
+    return folium.DivIcon(html=svg, icon_size=(26, 34), icon_anchor=(13, 32))
+
 
 def index_to_color(price_index: float) -> str:
-    """Map a Land Price Index value (median = 100) to a diverging cartographic palette."""
+    """Map a Land Price Index value (median = 100) to a calm sequential slate-teal palette."""
     if price_index < 70.0:
-        return "#2b83ba"
+        return "#b8cdd9"
     if price_index < 90.0:
-        return "#74add1"
+        return "#86adc2"
     if price_index < 115.0:
-        return "#fdae61"
+        return "#55849c"
     if price_index < 145.0:
-        return "#f46d43"
-    return "#d7191c"
+        return "#345e75"
+    return "#1d3c4f"
 
 
 def fmt_tl(val: float) -> str:
@@ -221,22 +278,15 @@ def render_persistent_chrome(state: Dict[str, Any]) -> Tuple[str, bool]:
     """Render sidebar navigation, map settings, model status, and top mode banner."""
     with st.sidebar:
         st.divider()
-        st.markdown("### 🧭 Navigation")
+        st.markdown("### :material/explore: Navigation")
         page = st.radio(
             "Select Module",
-            options=[
-                "🗺️ Valuation Map & Price Index",
-                "⚖️ Fair-Price Check (Buyers)",
-                "🏆 Search & Best-Value Listings",
-                "🔮 What-If Scenario Simulation",
-                "📤 Upload Data & Retrain Model",
-                "📥 Download Valuation Results",
-            ],
+            options=NAV_OPTIONS,
             label_visibility="collapsed",
         )
 
         st.divider()
-        st.markdown("### 🛰️ Standalone Map Settings")
+        st.markdown("### :material/layers: Standalone Map Settings")
         use_osm = st.toggle(
             "Optional Online Basemap (OpenStreetMap)",
             value=False,
@@ -253,7 +303,7 @@ def render_persistent_chrome(state: Dict[str, Any]) -> Tuple[str, bool]:
 
         st.divider()
         metrics = state["metrics"]
-        st.markdown("### 📊 Active Model Status")
+        st.markdown("### :material/analytics: Active Model Status")
         st.caption(
             f"**Mode:** {state['mode_label']}  \n"
             f"**Source:** `{state['data_source']}`  \n"
@@ -394,11 +444,11 @@ def _add_price_index_legend(m: folium.Map, median_tl_m2: float) -> None:
         <div style="font-size:11px; color:#475569; margin-bottom:6px;">
             Study-Area Median: <strong>{median_tl_m2:,.0f} TL/m²</strong>
         </div>
-        <div><span style="display:inline-block;width:12px;height:12px;background:#d7191c;border-radius:3px;margin-right:6px;"></span>Very High (&gt; 145)</div>
-        <div><span style="display:inline-block;width:12px;height:12px;background:#f46d43;border-radius:3px;margin-right:6px;"></span>High (115 – 145)</div>
-        <div><span style="display:inline-block;width:12px;height:12px;background:#fdae61;border-radius:3px;margin-right:6px;"></span>Medium (90 – 115)</div>
-        <div><span style="display:inline-block;width:12px;height:12px;background:#74add1;border-radius:3px;margin-right:6px;"></span>Low (70 – 90)</div>
-        <div><span style="display:inline-block;width:12px;height:12px;background:#2b83ba;border-radius:3px;margin-right:6px;"></span>Very Low (&lt; 70)</div>
+        <div><span style="display:inline-block;width:12px;height:12px;background:#1d3c4f;border-radius:3px;margin-right:6px;"></span>Very High (&gt; 145)</div>
+        <div><span style="display:inline-block;width:12px;height:12px;background:#345e75;border-radius:3px;margin-right:6px;"></span>High (115 – 145)</div>
+        <div><span style="display:inline-block;width:12px;height:12px;background:#55849c;border-radius:3px;margin-right:6px;"></span>Medium (90 – 115)</div>
+        <div><span style="display:inline-block;width:12px;height:12px;background:#86adc2;border-radius:3px;margin-right:6px;"></span>Low (70 – 90)</div>
+        <div><span style="display:inline-block;width:12px;height:12px;background:#b8cdd9;border-radius:3px;margin-right:6px;"></span>Very Low (&lt; 70)</div>
     </div>
     """
     m.get_root().html.add_child(folium.Element(legend_html))
@@ -543,10 +593,10 @@ def create_valuation_map(
         folium.CircleMarker(
             location=[float(row.latitude), float(row.longitude)],
             radius=9 if is_selected else 5.5,
-            color="#000000" if is_selected else "#1e293b",
+            color="#1b3644" if is_selected else "#334e5c",
             weight=2.8 if is_selected else 1.0,
             fill=True,
-            fill_color="#facc15" if is_selected else color,
+            fill_color="#c49a6c" if is_selected else color,
             fill_opacity=0.95 if is_selected else 0.88,
             tooltip=(
                 f"{row.parcel_id} | {row.mahalle} ({row.imar_durumu}) | "
@@ -561,7 +611,7 @@ def create_valuation_map(
         folium.Marker(
             location=[clicked_coord[0], clicked_coord[1]],
             tooltip=f"Inspected Point ({clicked_coord[0]:.5f}, {clicked_coord[1]:.5f})",
-            icon=folium.Icon(color="darkblue", icon="crosshairs", prefix="fa"),
+            icon=_folium_calm_pin(color="#356070"),
         ).add_to(m)
 
     folium.LayerControl(collapsed=True).add_to(m)
@@ -573,7 +623,7 @@ def create_valuation_map(
 # PAGE 1: Interactive Valuation Map & Price Index
 # ---------------------------------------------------------------------------
 def page_valuation_map(state: Dict[str, Any], use_osm: bool) -> None:
-    st.subheader("🗺️ Interactive Valuation Map & Land Price Index")
+    st.subheader(":material/map: Interactive Valuation Map & Land Price Index")
     df = state["df"]
     median_tl_m2 = state["median_pred_tl_m2"]
 
@@ -635,7 +685,7 @@ def page_valuation_map(state: Dict[str, Any], use_osm: bool) -> None:
     map_col, inspect_col = st.columns([2.25, 1.05], gap="medium")
 
     with inspect_col:
-        st.markdown("#### 🔍 Point & Parcel Inspector")
+        st.markdown("#### :material/search: Point & Parcel Inspector")
         parcel_choices = ["(Click map or select parcel...)"] + [
             f"{r.parcel_id} — {r.mahalle} ({r.imar_durumu}, {r.m2:,.0f} m²)"
             for r in filtered.itertuples()
@@ -700,8 +750,8 @@ def page_valuation_map(state: Dict[str, Any], use_osm: bool) -> None:
             st.markdown(
                 f"""
                 <div class="info-card">
-                    <div style="font-weight:700;font-size:1.02rem;color:#0f2942;">
-                        📍 {matched_parcel['parcel_id']} — {matched_parcel['mahalle']}
+                    <div style="font-weight:700;font-size:1.02rem;color:#1b3644;">
+                        {_inline_svg_pin('#356070', 16)}{matched_parcel['parcel_id']} — {matched_parcel['mahalle']}
                     </div>
                     <div style="font-size:0.84rem;color:#475569;margin-bottom:8px;">
                         {matched_parcel['imar_durumu']} | {matched_parcel['tapu_durumu']} | {matched_parcel['m2']:,.0f} m²
@@ -757,8 +807,8 @@ def page_valuation_map(state: Dict[str, Any], use_osm: bool) -> None:
                 st.markdown(
                     f"""
                     <div class="info-card">
-                        <div style="font-weight:700;font-size:1.0rem;color:#0f2942;">
-                            🎯 Clicked Location Valuation
+                        <div style="font-weight:700;font-size:1.0rem;color:#1b3644;">
+                            {_inline_svg_target('#356070', 16)}Clicked Location Valuation
                         </div>
                         <div style="font-size:0.82rem;color:#475569;margin-bottom:8px;">
                             Lat {clat:.5f}, Lon {clon:.5f} • Nearest: <b>{feat['mahalle']}</b>
@@ -783,7 +833,7 @@ def page_valuation_map(state: Dict[str, Any], use_osm: bool) -> None:
             )
 
     # Mahalle Price Index Summary Table
-    with st.expander("📊 Mahalle Valuation & Price Index Breakdown", expanded=False):
+    with st.expander("Mahalle Valuation & Price Index Breakdown", expanded=False, icon=":material/table_chart:"):
         mah_summary, _ = utils.build_mahalle_summary_and_geojson(
             filtered, median_tl_m2
         )
@@ -808,7 +858,7 @@ def page_valuation_map(state: Dict[str, Any], use_osm: bool) -> None:
 # PAGE 2: Fair-Price Check (For Buyers)
 # ---------------------------------------------------------------------------
 def page_fair_price_check(state: Dict[str, Any], use_osm: bool) -> None:
-    st.subheader("⚖️ Fair-Price Check (For Buyers)")
+    st.subheader(":material/balance: Fair-Price Check (For Buyers)")
     st.caption(
         "Compare a parcel's asking price against the locally trained ML valuation. "
         "Parcels within **±15%** of predicted value are classified as **Fair**; "
@@ -945,9 +995,9 @@ def page_fair_price_check(state: Dict[str, Any], use_osm: bool) -> None:
         "Overpriced": "verdict-over",
     }[eval_result["status"]]
     verdict_icon = {
-        "Underpriced": "🟢 UNDERPRICED (Potential Bargain)",
-        "Fair": "🔵 FAIR PRICE (Within ±15% Market Band)",
-        "Overpriced": "🔴 OVERPRICED (Above Market Estimate)",
+        "Underpriced": f"{_inline_svg_badge('#3c7568', 18)}UNDERPRICED (Potential Bargain)",
+        "Fair": f"{_inline_svg_badge('#356070', 18)}FAIR PRICE (Within ±15% Market Band)",
+        "Overpriced": f"{_inline_svg_badge('#965757', 18)}OVERPRICED (Above Market Estimate)",
     }[eval_result["status"]]
 
     fair_low = eval_result["pred_unit"] * 0.85
@@ -988,15 +1038,15 @@ def page_fair_price_check(state: Dict[str, Any], use_osm: bool) -> None:
     with chart_col:
         comp_df = pd.DataFrame(
             [
-                {"Category": "Fair Band Low (-15%)", "TL/m²": fair_low, "Color": "#94a3b8"},
-                {"Category": "ML Predicted Value", "TL/m²": eval_result["pred_unit"], "Color": "#2563eb"},
-                {"Category": "Fair Band High (+15%)", "TL/m²": fair_high, "Color": "#94a3b8"},
+                {"Category": "Fair Band Low (-15%)", "TL/m²": fair_low, "Color": "#9fb3c2"},
+                {"Category": "ML Predicted Value", "TL/m²": eval_result["pred_unit"], "Color": "#356070"},
+                {"Category": "Fair Band High (+15%)", "TL/m²": fair_high, "Color": "#9fb3c2"},
                 {
                     "Category": "Asking Price",
                     "TL/m²": eval_result["asking_unit"],
-                    "Color": "#10b981"
+                    "Color": "#3c7568"
                     if eval_result["status"] == "Underpriced"
-                    else ("#ef4444" if eval_result["status"] == "Overpriced" else "#1d4ed8"),
+                    else ("#965757" if eval_result["status"] == "Overpriced" else "#4a738a"),
                 },
             ]
         )
@@ -1022,14 +1072,14 @@ def page_fair_price_check(state: Dict[str, Any], use_osm: bool) -> None:
         )
         _add_offline_base_layers(mini, use_osm)
         pin_color = (
-            "green"
+            "#3c7568"
             if eval_result["status"] == "Underpriced"
-            else ("red" if eval_result["status"] == "Overpriced" else "blue")
+            else ("#965757" if eval_result["status"] == "Overpriced" else "#356070")
         )
         folium.Marker(
             location=[eval_result["lat"], eval_result["lon"]],
             tooltip=f"{eval_result['title']} | {eval_result['status']} ({eval_result['diff_pct']:+.1f}%)",
-            icon=folium.Icon(color=pin_color, icon="home", prefix="fa"),
+            icon=_folium_calm_pin(color=pin_color),
         ).add_to(mini)
         st_folium(mini, height=250, use_container_width=True, returned_objects=[], key="fair_price_mini_map")
 
@@ -1038,7 +1088,7 @@ def page_fair_price_check(state: Dict[str, Any], use_osm: bool) -> None:
 # PAGE 3: Search & Best-Value Listings
 # ---------------------------------------------------------------------------
 def page_best_value_search(state: Dict[str, Any], use_osm: bool) -> None:
-    st.subheader("🏆 Search & Best-Value Listings")
+    st.subheader(":material/workspace_premium: Search & Best-Value Listings")
     st.caption(
         "Filter listings by budget, area, and zoning. Results are ranked by the lowest "
         "**Asking-to-Predicted Ratio** (best value relative to ML fair value)."
@@ -1142,7 +1192,7 @@ def page_best_value_search(state: Dict[str, Any], use_osm: bool) -> None:
     for row in top_deals.itertuples():
         popup_html = (
             f"<div style='font-family:Segoe UI,Arial,sans-serif;font-size:12px;min-width:215px;'>"
-            f"<strong style='color:#065f46;'>🏆 Rank #{row.rank}: {row.parcel_id} ({row.mahalle})</strong><br/>"
+            f"<strong style='color:#27594f;'>Rank #{row.rank}: {row.parcel_id} ({row.mahalle})</strong><br/>"
             f"<b>Zoning:</b> {row.imar_durumu} | <b>Area:</b> {row.m2:,.0f} m²<br/>"
             f"<b>Asking Total:</b> {row.fiyat_tl:,.0f} TL ({row.tl_m2:,.0f} TL/m²)<br/>"
             f"<b>ML Predicted:</b> {row.pred_total_tl:,.0f} TL ({row.pred_tl_m2:,.0f} TL/m²)<br/>"
@@ -1152,9 +1202,9 @@ def page_best_value_search(state: Dict[str, Any], use_osm: bool) -> None:
         )
         folium.Marker(
             location=[float(row.latitude), float(row.longitude)],
-            tooltip=f"🏆 #{row.rank} {row.parcel_id} | {row.mahalle} | Ratio: {row.ask_to_pred_ratio:.2f}x ({row.price_diff_pct:+.1f}%)",
+            tooltip=f"#{row.rank} {row.parcel_id} | {row.mahalle} | Ratio: {row.ask_to_pred_ratio:.2f}x ({row.price_diff_pct:+.1f}%)",
             popup=folium.Popup(popup_html, max_width=290),
-            icon=folium.Icon(color="green", icon="star", prefix="fa"),
+            icon=_folium_calm_pin(color="#3c7568", label=str(row.rank)),
         ).add_to(m)
 
     st_folium(
@@ -1206,7 +1256,7 @@ def page_best_value_search(state: Dict[str, Any], use_osm: bool) -> None:
 # PAGE 4: What-If Scenario Simulation
 # ---------------------------------------------------------------------------
 def page_what_if(state: Dict[str, Any]) -> None:
-    st.subheader("🔮 What-If Scenario Simulation")
+    st.subheader(":material/tune: What-If Scenario Simulation")
     st.caption(
         "Simulate zoning upgrades (`kaks_emsal`, `gabari`, `imar_durumu`) or urban infrastructure "
         "projects (new park, new public transit station, improved road access) and evaluate the "
@@ -1271,8 +1321,8 @@ def page_what_if(state: Dict[str, Any]) -> None:
 
         st.markdown("**Urban Infrastructure Interventions (Quick Presets & Distance Sliders):**")
         p1, p2 = st.columns(2)
-        add_park = p1.checkbox("🌳 Add New Park Nearby (150 m)", key=f"wi_park_cb_{pid}")
-        add_transit = p2.checkbox("🚌 Add Public Transit Stop (150 m)", key=f"wi_bus_cb_{pid}")
+        add_park = p1.checkbox(":material/park: Add New Park Nearby (150 m)", key=f"wi_park_cb_{pid}")
+        add_transit = p2.checkbox(":material/directions_bus: Add Public Transit Stop (150 m)", key=f"wi_bus_cb_{pid}")
 
         base_park_d = max(0.0, float(base_row["dist_park_m"]))
         base_bus_d = max(0.0, float(base_row["dist_bus_stop_m"]))
@@ -1359,11 +1409,11 @@ def page_what_if(state: Dict[str, Any]) -> None:
 
         chart_df = pd.DataFrame(
             [
-                {"Scenario": "Baseline", "Predicted TL/m²": base_pred_tl_m2, "Color": "#64748b"},
+                {"Scenario": "Baseline", "Predicted TL/m²": base_pred_tl_m2, "Color": "#7c93a3"},
                 {
                     "Scenario": "Simulated What-If",
                     "Predicted TL/m²": scen_pred_tl_m2,
-                    "Color": "#10b981" if delta_unit >= 0 else "#ef4444",
+                    "Color": "#3c7568" if delta_unit >= 0 else "#965757",
                 },
             ]
         )
@@ -1407,7 +1457,7 @@ def page_what_if(state: Dict[str, Any]) -> None:
 # PAGE 5: Upload New Data & Retrain Model
 # ---------------------------------------------------------------------------
 def page_upload_and_retrain(state: Dict[str, Any]) -> None:
-    st.subheader("📤 Upload New Data & Retrain Model")
+    st.subheader(":material/upload_file: Upload New Data & Retrain Model")
     st.caption(
         "Upload new validated Safranbolu parcel observations (CSV or GeoJSON) to expand "
         "the dataset, retrain the ML model locally, and regenerate all valuation & Price Index maps."
@@ -1422,10 +1472,11 @@ def page_upload_and_retrain(state: Dict[str, Any]) -> None:
         )
         template_csv = utils.generate_upload_template_csv()
         st.download_button(
-            label="⬇️ Download Safranbolu CSV Template",
+            label="Download Safranbolu CSV Template",
             data=template_csv.encode("utf-8-sig"),
             file_name="safranbolu_parcel_upload_template.csv",
             mime="text/csv",
+            icon=":material/download:",
             width="stretch",
         )
 
@@ -1456,16 +1507,20 @@ def page_upload_and_retrain(state: Dict[str, Any]) -> None:
             reference_df=state["df"],
         )
         if errors:
-            st.error("Validation failed — please fix the issue(s) below and re-upload:")
+            st.error(
+                "Validation failed — please fix the issue(s) below and re-upload:",
+                icon=":material/error:",
+            )
             for err in errors:
-                st.markdown(f"- ❌ {err}")
+                st.markdown(f"- :material/close: {err}")
         elif validated_df is not None:
             st.success(
-                f"✅ Validation passed! **{len(validated_df)}** new parcel(s) verified within "
-                "Safranbolu bounds and ready for local retraining."
+                f"Validation passed! **{len(validated_df)}** new parcel(s) verified within "
+                "Safranbolu bounds and ready for local retraining.",
+                icon=":material/check_circle:",
             )
             for warn in warnings:
-                st.warning(f"ℹ️ {warn}")
+                st.warning(warn, icon=":material/info:")
             st.dataframe(
                 validated_df[
                     [
@@ -1487,8 +1542,9 @@ def page_upload_and_retrain(state: Dict[str, Any]) -> None:
             )
 
             if st.button(
-                "🔄 Retrain Model with Validated Data",
+                "Retrain Model with Validated Data",
                 type="primary",
+                icon=":material/autorenew:",
                 width="stretch",
             ):
                 with st.spinner("Retraining local Random Forest model and regenerating Price Index maps..."):
@@ -1568,12 +1624,12 @@ def page_upload_and_retrain(state: Dict[str, Any]) -> None:
     st.divider()
     h_col, imp_col = st.columns([1.15, 1.0], gap="medium")
     with h_col:
-        st.markdown("#### 🕒 Model Version History")
+        st.markdown("#### :material/history: Model Version History")
         hist_df = pd.DataFrame(st.session_state["dss_state"]["retrain_history"])
         st.dataframe(hist_df, width="stretch", hide_index=True)
 
     with imp_col:
-        st.markdown("#### 🌟 Top Feature Importances")
+        st.markdown("#### :material/bar_chart: Top Feature Importances")
         fi = st.session_state["dss_state"]["metrics"].get("feature_importances", {})
         if fi:
             fi_df = pd.DataFrame(
@@ -1581,7 +1637,7 @@ def page_upload_and_retrain(state: Dict[str, Any]) -> None:
             )
             chart = (
                 alt.Chart(fi_df)
-                .mark_bar(color="#1b4965", cornerRadiusTopRight=4, cornerRadiusBottomRight=4)
+                .mark_bar(color="#356070", cornerRadiusTopRight=4, cornerRadiusBottomRight=4)
                 .encode(
                     y=alt.Y("Feature:N", sort="-x", title=""),
                     x=alt.X("Importance:Q", title="Relative Importance"),
@@ -1598,7 +1654,7 @@ def page_upload_and_retrain(state: Dict[str, Any]) -> None:
 # PAGE 6: Download Valuation Results
 # ---------------------------------------------------------------------------
 def page_download_results(state: Dict[str, Any]) -> None:
-    st.subheader("📥 Download Valuation Results")
+    st.subheader(":material/download: Download Valuation Results")
     st.caption(
         "Filter the parcel valuation table and export predictions, Fair-Price classifications, "
         "and Land Price Index results as CSV or GIS-ready GeoJSON."
@@ -1651,27 +1707,30 @@ def page_download_results(state: Dict[str, Any]) -> None:
     b1, b2, b3 = st.columns(3)
     with b1:
         st.download_button(
-            label="⬇️ Download Valuation Results (CSV)",
+            label="Download Valuation Results (CSV)",
             data=export_df.to_csv(index=False).encode("utf-8-sig"),
             file_name="safranbolu_valuation_results.csv",
             mime="text/csv",
             type="primary",
+            icon=":material/download:",
             width="stretch",
         )
     with b2:
         st.download_button(
-            label="🗺️ Download GIS Points (GeoJSON)",
+            label="Download GIS Points (GeoJSON)",
             data=utils.dataframe_to_geojson(export_df).encode("utf-8"),
             file_name="safranbolu_value_points.geojson",
             mime="application/geo+json",
+            icon=":material/map:",
             width="stretch",
         )
     with b3:
         st.download_button(
-            label="📊 Download Mahalle Price Index (CSV)",
+            label="Download Mahalle Price Index (CSV)",
             data=mah_summary.to_csv(index=False).encode("utf-8-sig"),
             file_name="safranbolu_mahalle_price_index.csv",
             mime="text/csv",
+            icon=":material/table_chart:",
             width="stretch",
         )
 
@@ -1686,17 +1745,17 @@ def main() -> None:
     state = get_system_state()
     page, use_osm = render_persistent_chrome(state)
 
-    if page == "🗺️ Valuation Map & Price Index":
+    if page == NAV_OPTIONS[0]:
         page_valuation_map(state, use_osm)
-    elif page == "⚖️ Fair-Price Check (Buyers)":
+    elif page == NAV_OPTIONS[1]:
         page_fair_price_check(state, use_osm)
-    elif page == "🏆 Search & Best-Value Listings":
+    elif page == NAV_OPTIONS[2]:
         page_best_value_search(state, use_osm)
-    elif page == "🔮 What-If Scenario Simulation":
+    elif page == NAV_OPTIONS[3]:
         page_what_if(state)
-    elif page == "📤 Upload Data & Retrain Model":
+    elif page == NAV_OPTIONS[4]:
         page_upload_and_retrain(state)
-    elif page == "📥 Download Valuation Results":
+    elif page == NAV_OPTIONS[5]:
         page_download_results(state)
 
 
