@@ -9,6 +9,10 @@
 
 > **Disclaimer:** *Note: These results are for guidance only and do not constitute an official appraisal by a licensed valuation expert.*
 
+## Live Web Application
+
+- **Hosted Streamlit App:** https://gis-project-jzjfw3yrdcxwvchnayf9d9.streamlit.app
+
 ---
 
 ## Overview
