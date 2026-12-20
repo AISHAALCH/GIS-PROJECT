@@ -1,7 +1,10 @@
 # A GIS and ML-Based Land Parcel Valuation System for Decision Support
 ### Study area: Safranbolu (Karabük), Türkiye
 
-**Course:** CME434 Geographic Information Systems, Karabük University
+[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25461184.svg)](https://doi.org/10.5281/zenodo.25461184)
+
+**Live Web Application:** https://gis-project-jzjfw3yrdcxwvchnayf9d9.streamlit.app  
+**Course:** CME434 Geographic Information Systems, Karabük University  
 **Supervisor: Dr. Öğr. Üyesi Sohaib K. M. Abujayyab**
 
 | Group member | Student number |
