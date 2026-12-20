@@ -872,6 +872,7 @@ def page_fair_price_check(state: Dict[str, Any], use_osm: bool) -> None:
                 value=float(m_ref["lat"]),
                 format="%.6f",
                 step=0.001,
+                key=f"fp_lat_{sel_mah}",
             )
             lon = st.number_input(
                 "Longitude (Safranbolu: 32.50–32.95)",
@@ -880,6 +881,7 @@ def page_fair_price_check(state: Dict[str, Any], use_osm: bool) -> None:
                 value=float(m_ref["lon"]),
                 format="%.6f",
                 step=0.001,
+                key=f"fp_lon_{sel_mah}",
             )
             imar = st.selectbox("Zoning (imar_durumu)", utils.ALLOWED_IMAR, index=0)
             tapu = st.selectbox("Title Deed (tapu_durumu)", utils.ALLOWED_TAPU, index=0)
@@ -973,7 +975,12 @@ def page_fair_price_check(state: Dict[str, Any], use_osm: bool) -> None:
     m1, m2_col, m3, m4 = st.columns(4)
     m1.metric("Asking Unit Price", fmt_tl_m2(eval_result["asking_unit"]))
     m2_col.metric("ML Predicted Unit Price", fmt_tl_m2(eval_result["pred_unit"]))
-    m3.metric("Difference (%)", f"{eval_result['diff_pct']:+.1f}%", delta=eval_result["status"])
+    m3.metric(
+        "Difference (%)",
+        f"{eval_result['diff_pct']:+.1f}%",
+        delta=eval_result["status"],
+        delta_color="off",
+    )
     m4.metric("Asking vs Predicted Total", fmt_tl(eval_result["asking_total"]), delta=f"{delta_total:+,.0f} TL")
 
     # Visual comparison bar chart + Mini Location Map
@@ -1046,19 +1053,24 @@ def page_best_value_search(state: Dict[str, Any], use_osm: bool) -> None:
 
     c1, c2, c3, c4 = st.columns([1.2, 1.4, 1.2, 0.9])
     with c1:
+        budget_max = max(max_price_data * 1.2, 50_000_000.0)
+        budget_default = float(np.clip(min(12_000_000.0, max_price_data), 250_000.0, budget_max))
         max_budget = st.number_input(
             "Max Budget (TL)",
             min_value=250_000.0,
-            max_value=max(max_price_data * 1.2, 50_000_000.0),
-            value=min(12_000_000.0, max_price_data),
+            max_value=budget_max,
+            value=budget_default,
             step=500_000.0,
         )
     with c2:
+        min_area_int = int(math.floor(min_m2_data))
+        max_area_int = max(min_area_int + 100, int(math.ceil(max_m2_data)))
+        default_hi_area = min(max(5000, min_area_int + 100), max_area_int)
         area_range = st.slider(
             "Area Range (m²)",
-            min_value=int(math.floor(min_m2_data)),
-            max_value=int(math.ceil(max_m2_data)),
-            value=(int(math.floor(min_m2_data)), min(5000, int(math.ceil(max_m2_data)))),
+            min_value=min_area_int,
+            max_value=max_area_int,
+            value=(min_area_int, default_hi_area),
             step=50,
         )
     with c3:
@@ -1185,7 +1197,7 @@ def page_best_value_search(state: Dict[str, Any], use_osm: bool) -> None:
                 "fair_price_status": "Verdict",
             }
         ),
-        use_container_width=True,
+        width="stretch",
         hide_index=True,
     )
 
@@ -1235,53 +1247,67 @@ def page_what_if(state: Dict[str, Any]) -> None:
             if str(base_row["tapu_durumu"]) in utils.ALLOWED_TAPU
             else 0,
         )
+        base_kaks = float(base_row["kaks_emsal"])
+        base_gabari = float(base_row["gabari"])
+        kaks_max = max(3.0, math.ceil(base_kaks * 2.0) / 2.0)
+        gabari_max = max(24.5, math.ceil(base_gabari + 5.0))
+
         new_kaks = st.slider(
-            f"FAR / Emsal (Baseline: {base_row['kaks_emsal']:.2f})",
-            min_value=0.05,
-            max_value=3.0,
-            value=float(base_row["kaks_emsal"]),
+            f"FAR / Emsal (Baseline: {base_kaks:.2f})",
+            min_value=0.0,
+            max_value=float(kaks_max),
+            value=float(np.clip(base_kaks, 0.0, kaks_max)),
             step=0.05,
+            key=f"wi_kaks_{pid}",
         )
         new_gabari = st.slider(
-            f"Max Height / Gabari m (Baseline: {base_row['gabari']:.1f} m)",
+            f"Max Height / Gabari m (Baseline: {base_gabari:.1f} m)",
             min_value=0.0,
-            max_value=24.5,
-            value=float(base_row["gabari"]),
+            max_value=float(gabari_max),
+            value=float(np.clip(base_gabari, 0.0, gabari_max)),
             step=0.5,
+            key=f"wi_gabari_{pid}",
         )
 
         st.markdown("**Urban Infrastructure Interventions (Quick Presets & Distance Sliders):**")
         p1, p2 = st.columns(2)
-        add_park = p1.checkbox("🌳 Add New Park Nearby (150 m)")
-        add_transit = p2.checkbox("🚌 Add Public Transit Stop (150 m)")
+        add_park = p1.checkbox("🌳 Add New Park Nearby (150 m)", key=f"wi_park_cb_{pid}")
+        add_transit = p2.checkbox("🚌 Add Public Transit Stop (150 m)", key=f"wi_bus_cb_{pid}")
 
-        base_park_d = float(base_row["dist_park_m"])
-        base_bus_d = float(base_row["dist_bus_stop_m"])
-        base_road_d = float(base_row["dist_main_road_m"])
+        base_park_d = max(0.0, float(base_row["dist_park_m"]))
+        base_bus_d = max(0.0, float(base_row["dist_bus_stop_m"]))
+        base_road_d = max(0.0, float(base_row["dist_main_road_m"]))
 
         target_park_d = min(150.0, base_park_d) if add_park else base_park_d
         target_bus_d = min(150.0, base_bus_d) if add_transit else base_bus_d
 
+        park_max = max(5000.0, math.ceil(base_park_d / 50.0) * 50.0)
+        bus_max = max(5000.0, math.ceil(base_bus_d / 50.0) * 50.0)
+        road_max = max(5000.0, math.ceil(base_road_d / 50.0) * 50.0)
+
         new_dist_park = st.slider(
             f"Distance to Nearest Park (Baseline: {base_park_d:,.0f} m)",
-            min_value=50.0,
-            max_value=max(5000.0, base_park_d),
-            value=float(target_park_d),
-            step=50.0,
+            min_value=0.0,
+            max_value=float(park_max),
+            value=float(np.clip(target_park_d, 0.0, park_max)),
+            step=25.0,
+            key=f"wi_park_{pid}_{add_park}",
         )
         new_dist_bus = st.slider(
             f"Distance to Public Transport Stop (Baseline: {base_bus_d:,.0f} m)",
-            min_value=50.0,
-            max_value=max(5000.0, base_bus_d),
-            value=float(target_bus_d),
-            step=50.0,
+            min_value=0.0,
+            max_value=float(bus_max),
+            value=float(np.clip(target_bus_d, 0.0, bus_max)),
+            step=25.0,
+            key=f"wi_bus_{pid}_{add_transit}",
         )
         new_dist_road = st.slider(
             f"Distance to Main Road (Baseline: {base_road_d:,.0f} m)",
-            min_value=50.0,
-            max_value=max(5000.0, base_road_d),
-            value=float(base_road_d),
-            step=50.0,
+            min_value=0.0,
+            max_value=float(road_max),
+            value=float(np.clip(base_road_d, 0.0, road_max)),
+            step=25.0,
+            key=f"wi_road_{pid}",
         )
 
     # Run Scenario Prediction
@@ -1433,7 +1459,7 @@ def page_upload_and_retrain(state: Dict[str, Any]) -> None:
             st.error("Validation failed — please fix the issue(s) below and re-upload:")
             for err in errors:
                 st.markdown(f"- ❌ {err}")
-        else:
+        elif validated_df is not None:
             st.success(
                 f"✅ Validation passed! **{len(validated_df)}** new parcel(s) verified within "
                 "Safranbolu bounds and ready for local retraining."
@@ -1456,7 +1482,7 @@ def page_upload_and_retrain(state: Dict[str, Any]) -> None:
                         "tapu_durumu",
                     ]
                 ],
-                use_container_width=True,
+                width="stretch",
                 hide_index=True,
             )
 
@@ -1531,7 +1557,7 @@ def page_upload_and_retrain(state: Dict[str, Any]) -> None:
                 },
             ]
         )
-        st.dataframe(comp_table, use_container_width=True, hide_index=True)
+        st.dataframe(comp_table, width="stretch", hide_index=True)
 
         if comp["persisted_to_disk"]:
             st.caption("Updated dataset, model (`model/best_model.pkl`), and metrics saved locally with backup.")
@@ -1544,7 +1570,7 @@ def page_upload_and_retrain(state: Dict[str, Any]) -> None:
     with h_col:
         st.markdown("#### 🕒 Model Version History")
         hist_df = pd.DataFrame(st.session_state["dss_state"]["retrain_history"])
-        st.dataframe(hist_df, use_container_width=True, hide_index=True)
+        st.dataframe(hist_df, width="stretch", hide_index=True)
 
     with imp_col:
         st.markdown("#### 🌟 Top Feature Importances")
@@ -1598,11 +1624,13 @@ def page_download_results(state: Dict[str, Any]) -> None:
         )
     with c3:
         idx_min, idx_max = float(df["price_index"].min()), float(df["price_index"].max())
+        lo_idx = float(math.floor(idx_min))
+        hi_idx = max(lo_idx + 1.0, float(math.ceil(idx_max)))
         idx_range = st.slider(
             "Land Price Index Range",
-            min_value=float(math.floor(idx_min)),
-            max_value=float(math.ceil(idx_max)),
-            value=(float(math.floor(idx_min)), float(math.ceil(idx_max))),
+            min_value=lo_idx,
+            max_value=hi_idx,
+            value=(lo_idx, hi_idx),
         )
 
     export_df = df[
@@ -1648,7 +1676,7 @@ def page_download_results(state: Dict[str, Any]) -> None:
         )
 
     st.markdown("#### Preview of Export Data")
-    st.dataframe(export_df.head(100), use_container_width=True, hide_index=True)
+    st.dataframe(export_df.head(100), width="stretch", hide_index=True)
 
 
 # ---------------------------------------------------------------------------
