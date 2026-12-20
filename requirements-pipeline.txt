@@ -1,0 +1,15 @@
+# Optional data-preparation & spatial-analysis pipeline dependencies (for src/ & notebooks/)
+Flask>=3.1.0
+gunicorn>=23.0.0
+rasterio>=1.4.0
+scipy>=1.14.0
+xgboost>=2.1.0
+lightgbm>=4.5.0
+matplotlib>=3.9.0
+pillow>=10.4.0
+shap>=0.46.0
+libpysal>=4.12.0
+esda>=2.6.0
+pystac-client>=0.8.0
+osmium>=4.0.0
+openpyxl>=3.1.0

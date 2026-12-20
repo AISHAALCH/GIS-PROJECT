@@ -1,24 +1,17 @@
-# web application (runtime)
-Flask==3.1.3
-gunicorn==23.0.0
-numpy==2.5.3
-pandas==3.0.5
-geopandas==1.2.1
-pyogrio==0.13.0
-shapely==2.2.0
-pyproj==3.8.0
-rasterio==1.5.2
-scipy==1.18.1
-scikit-learn==1.9.1
-xgboost==3.4.1
-lightgbm==4.7.0
-joblib==1.6.0
-matplotlib==3.11.2
-pillow==13.0.0.post1
-# analysis pipeline (src/ scripts)
-shap==0.54.1
-libpysal==4.15.1
-esda==2.10.0
-pystac-client==0.9.1
-osmium==4.4.0
-openpyxl==3.1.5
+# Streamlit Web GIS Runtime Dependencies (Streamlit Community Cloud)
+streamlit>=1.50.0,<2.0.0
+folium>=0.17.0,<1.0.0
+streamlit-folium>=0.22.0,<1.0.0
+branca>=0.7.2,<1.0.0
+altair>=5.4.1,<7.0.0
+
+# Data & Machine Learning (100% Local)
+pandas>=2.2.2,<4.0.0
+numpy>=1.26.4,<3.0.0
+scikit-learn>=1.5.2,<2.0.0
+joblib>=1.4.2,<2.0.0
+
+# Geospatial Support (GeoJSON / GeoPackage)
+geopandas>=1.0.1,<2.0.0
+shapely>=2.0.6,<3.0.0
+pyogrio>=0.9.0,<1.0.0
