@@ -1,0 +1,61 @@
+{
+  "version": "v1",
+  "date": "2026-12-20 21:55",
+  "model": "LightGBM",
+  "params": {
+    "n_estimators": 800,
+    "num_leaves": 7,
+    "learning_rate": 0.02,
+    "min_child_samples": 8,
+    "subsample": 0.8,
+    "subsample_freq": 1,
+    "colsample_bytree": 0.5,
+    "reg_lambda": 1.0
+  },
+  "metrics": {
+    "R2": 0.3856,
+    "RMSE_TL_m2": 2887.0942,
+    "MAE_TL_m2": 1154.8396,
+    "R2_log": 0.7081
+  },
+  "n_train": 299,
+  "features": [
+    "imar_level",
+    "is_konut",
+    "is_ticari",
+    "log_area",
+    "emsal_f",
+    "gabari_f",
+    "hisseli",
+    "ndvi",
+    "ndbi",
+    "mndwi",
+    "elevation",
+    "slope",
+    "built_share_wc",
+    "tree_share",
+    "crop_share",
+    "built_share_ghsl",
+    "built_change",
+    "dist_main_road",
+    "dist_any_road",
+    "dist_schools",
+    "dist_hospitals",
+    "dist_parks",
+    "dist_transit",
+    "dist_water",
+    "dist_centre",
+    "dist_karabuk",
+    "road_density"
+  ],
+  "target": "log10(unit_tl_m2)",
+  "cv": "spatial block CV, 3 km blocks, GroupKFold(5)",
+  "reference_parcel": {
+    "imar": "Arsa",
+    "area_m2": 1000,
+    "emsal": 0.0,
+    "gabari_m": 0.0,
+    "hisseli": 0
+  },
+  "note": "initial training"
+}

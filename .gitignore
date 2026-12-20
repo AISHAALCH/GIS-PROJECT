@@ -1,0 +1,10 @@
+# private listing data (URLs, ilan numbers) — NEVER publish
+data/private/
+# large raw downloads (re-created by the scripts)
+data/raw/
+__pycache__/
+*.pyc
+.ipynb_checkpoints/
+.DS_Store
+app/static/generated/scenario_*.png
+data/processed/uploaded_listings.csv

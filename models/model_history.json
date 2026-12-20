@@ -1,0 +1,15 @@
+[
+  {
+    "version": "v1",
+    "date": "2026-12-20 21:55",
+    "model": "LightGBM",
+    "metrics": {
+      "R2": 0.3856,
+      "RMSE_TL_m2": 2887.0942,
+      "MAE_TL_m2": 1154.8396,
+      "R2_log": 0.7081
+    },
+    "n_train": 299,
+    "note": "initial training"
+  }
+]
