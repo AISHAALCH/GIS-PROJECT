@@ -1,5 +1,7 @@
 # A GIS and ML-Based Land Parcel Valuation System for Decision Support
 
+[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25461184.svg)](https://doi.org/10.5281/zenodo.25461184)
+
 **Study Area:** Safranbolu, Karabük, Türkiye  
 **Course:** CME434 Geographic Information Systems, Karabük University  
 **Group Members:** Hala Afana (`2310213511`), Leyan Mamou (`2110213619`), Aisha Alchihabi (`2210213595`)  
