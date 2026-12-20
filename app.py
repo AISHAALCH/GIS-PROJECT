@@ -157,14 +157,14 @@ st.markdown(CUSTOM_CSS, unsafe_allow_html=True)
 
 
 # ---------------------------------------------------------------------------
-# Color & Formatting Helpers (Calm Unified Slate-Teal Cartographic Palette)
+# Color & Formatting Helpers (Diverging Heatmap + Calm Unified UI Icons)
 # ---------------------------------------------------------------------------
 VALUE_CLASS_COLORS: Dict[str, str] = {
-    "Very Low (<70)": "#b8cdd9",
-    "Low (70–90)": "#86adc2",
-    "Medium (90–115)": "#55849c",
-    "High (115–145)": "#345e75",
-    "Very High (>145)": "#1d3c4f",
+    "Very Low (<70)": "#2b83ba",
+    "Low (70–90)": "#74add1",
+    "Medium (90–115)": "#fdae61",
+    "High (115–145)": "#f46d43",
+    "Very High (>145)": "#d7191c",
 }
 
 VALUE_CLASS_ORDER: List[str] = list(VALUE_CLASS_COLORS.keys())
@@ -230,16 +230,16 @@ def _folium_calm_pin(color: str = "#356070", label: str = "") -> folium.DivIcon:
 
 
 def index_to_color(price_index: float) -> str:
-    """Map a Land Price Index value (median = 100) to a calm sequential slate-teal palette."""
+    """Map a Land Price Index value (median = 100) to a diverging cartographic palette."""
     if price_index < 70.0:
-        return "#b8cdd9"
+        return "#2b83ba"
     if price_index < 90.0:
-        return "#86adc2"
+        return "#74add1"
     if price_index < 115.0:
-        return "#55849c"
+        return "#fdae61"
     if price_index < 145.0:
-        return "#345e75"
-    return "#1d3c4f"
+        return "#f46d43"
+    return "#d7191c"
 
 
 def fmt_tl(val: float) -> str:
@@ -444,11 +444,11 @@ def _add_price_index_legend(m: folium.Map, median_tl_m2: float) -> None:
         <div style="font-size:11px; color:#475569; margin-bottom:6px;">
             Study-Area Median: <strong>{median_tl_m2:,.0f} TL/m²</strong>
         </div>
-        <div><span style="display:inline-block;width:12px;height:12px;background:#1d3c4f;border-radius:3px;margin-right:6px;"></span>Very High (&gt; 145)</div>
-        <div><span style="display:inline-block;width:12px;height:12px;background:#345e75;border-radius:3px;margin-right:6px;"></span>High (115 – 145)</div>
-        <div><span style="display:inline-block;width:12px;height:12px;background:#55849c;border-radius:3px;margin-right:6px;"></span>Medium (90 – 115)</div>
-        <div><span style="display:inline-block;width:12px;height:12px;background:#86adc2;border-radius:3px;margin-right:6px;"></span>Low (70 – 90)</div>
-        <div><span style="display:inline-block;width:12px;height:12px;background:#b8cdd9;border-radius:3px;margin-right:6px;"></span>Very Low (&lt; 70)</div>
+        <div><span style="display:inline-block;width:12px;height:12px;background:#d7191c;border-radius:3px;margin-right:6px;"></span>Very High (&gt; 145)</div>
+        <div><span style="display:inline-block;width:12px;height:12px;background:#f46d43;border-radius:3px;margin-right:6px;"></span>High (115 – 145)</div>
+        <div><span style="display:inline-block;width:12px;height:12px;background:#fdae61;border-radius:3px;margin-right:6px;"></span>Medium (90 – 115)</div>
+        <div><span style="display:inline-block;width:12px;height:12px;background:#74add1;border-radius:3px;margin-right:6px;"></span>Low (70 – 90)</div>
+        <div><span style="display:inline-block;width:12px;height:12px;background:#2b83ba;border-radius:3px;margin-right:6px;"></span>Very Low (&lt; 70)</div>
     </div>
     """
     m.get_root().html.add_child(folium.Element(legend_html))
