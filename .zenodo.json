@@ -1,0 +1,16 @@
+{
+  "title": "A GIS and ML-Based Land Parcel Valuation System for Decision Support — Safranbolu (Karabük), Türkiye",
+  "description": "CME434 Geographic Information Systems final project, Karabük University. GIS and machine-learning land value estimation (TL/m²) for Safranbolu from 299 manually collected land listings, 27 remote-sensing, accessibility and ad features, spatial block cross-validated RandomForest / XGBoost / LightGBM models with SHAP, a 30 m land value and price index map, and a standalone Flask + Leaflet decision support web application. Supervisor: Dr. Öğr. Üyesi Sohaib K. M. Abujayyab.",
+  "upload_type": "software",
+  "creators": [
+    {"name": "Afana, Hala", "affiliation": "Karabük University, Department of Computer Engineering"},
+    {"name": "Mamou, Leyan", "affiliation": "Karabük University, Department of Computer Engineering"},
+    {"name": "Alchihabi, Aisha", "affiliation": "Karabük University, Department of Computer Engineering"}
+  ],
+  "contributors": [
+    {"name": "Abujayyab, Sohaib K. M.", "type": "Supervisor", "affiliation": "Karabük University"}
+  ],
+  "notes": "Supervisor: Dr. Öğr. Üyesi Sohaib K. M. Abujayyab",
+  "keywords": ["GIS", "land valuation", "machine learning", "Safranbolu", "Sentinel-2", "spatial cross-validation", "SHAP", "web GIS"],
+  "license": "MIT"
+}

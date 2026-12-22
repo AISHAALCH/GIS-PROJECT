@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="page">
+  <div class="card">
+    <h3>Model comparison — spatial block cross-validation (3 km blocks, 5 folds)</h3>
+    <p class="hint">Models are trained on log10(TL/m²). R² and RMSE are given on TL/m²; R²(log) on the log scale. The best configuration (highest R²(log)) is used by the application.</p>
+    <table class="t">
+      <tr><th>Model</th><th>Config</th><th>R² (TL/m²)</th><th>R² (log)</th><th>RMSE (TL/m²)</th><th>MAE (TL/m²)</th><th>Hyper-parameters</th></tr>
+      {% for r in comp %}
+      <tr class="{{ 'best' if r.model==meta.model and r.params|string == (meta.params|tojson)|string }}">
+        <td>{{ r.model }}</td><td>{{ r.config }}</td><td>{{ '%.3f'|format(r.R2) }}</td><td>{{ '%.3f'|format(r.R2_log) }}</td>
+        <td>{{ '%.0f'|format(r.RMSE_TL_m2) }}</td><td>{{ '%.0f'|format(r.MAE_TL_m2) }}</td><td style="font-size:11px">{{ r.params }}</td></tr>
+      {% endfor %}
+    </table>
+  </div>
+  <div class="grid2">
+    <div class="card"><h3>SHAP — best model</h3><img src="/figures/shap_summary.png" alt="SHAP summary"></div>
+    <div class="card"><h3>Observed vs predicted (spatial CV)</h3><img src="/figures/cv_scatter.png" alt="CV scatter">
+      <table class="t"><tr><th>Feature</th><th>mean |SHAP|</th></tr>
+      {% for s in shap %}<tr><td>{{ s.feature }}</td><td>{{ '%.3f'|format(s.mean_abs_shap) }}</td></tr>{% endfor %}</table>
+    </div>
+  </div>
+  <div class="grid2">
+    <div class="card"><h3>Spatial autocorrelation</h3>
+      <p>Global Moran's I of log10(TL/m²): <b>{{ moran.moran_I }}</b> (expected {{ moran.expected_I }}), z = {{ moran.z }}, pseudo p = {{ moran.p_sim }} ({{ moran.weights }}).</p>
+      <p>LISA clusters (p &lt; 0.05): {% for k, v in moran.lisa_counts.items() %}{{ k }}: <b>{{ v }}</b>{% if not loop.last %} · {% endif %}{% endfor %}</p>
+      <img src="/figures/lisa_map.png" alt="LISA map"></div>
+    <div class="card"><h3>Land value map</h3><img src="/figures/value_map.png" alt="Value map">
+      <h3 style="margin-top:12px">Model versions</h3>
+      <table class="t"><tr><th>Version</th><th>Date</th><th>Model</th><th>n</th><th>R²</th><th>R² log</th><th>RMSE</th></tr>
+      {% for h in history %}<tr><td>{{ h.version }}</td><td>{{ h.date }}</td><td>{{ h.model }}</td><td>{{ h.n_train }}</td><td>{{ '%.3f'|format(h.metrics.R2) }}</td><td>{{ '%.3f'|format(h.metrics.R2_log) }}</td><td>{{ '%.0f'|format(h.metrics.RMSE_TL_m2) }}</td></tr>{% endfor %}</table>
+    </div>
+  </div>
+</div>
+{% endblock %}

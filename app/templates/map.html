@@ -1,0 +1,113 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="layout">
+<aside class="panel">
+  <div class="tabs">
+    <button data-tab="explore" class="on">Explore</button>
+    <button data-tab="fair">Fair price</button>
+    <button data-tab="search">Search</button>
+    <button data-tab="filter">Filter</button>
+    <button data-tab="scenario">Scenarios</button>
+  </div>
+
+  <section class="tab on" id="tab-explore">
+    <h3>Click anywhere on the map</h3>
+    <p class="hint">The value is predicted on our own server from locally stored feature layers. Set the parcel you have in mind:</p>
+    <div class="row">
+      <div><label>İmar durumu</label><select id="ex-imar">{% for c in imar_classes %}<option {{ 'selected' if c=='Arsa' }}>{{ c }}</option>{% endfor %}</select></div>
+      <div><label>Area (m²)</label><input id="ex-area" type="number" value="1000"></div>
+    </div>
+    <div class="row">
+      <div><label>Emsal (KAKS)</label><input id="ex-emsal" type="number" step="0.05" value="0"></div>
+      <div><label>Hisseli tapu?</label><select id="ex-hisseli"><option value="0">No (müstakil)</option><option value="1">Yes</option></select></div>
+    </div>
+    <div id="ex-result" class="result">Click the map, or click a listing point to see its details.</div>
+  </section>
+
+  <section class="tab" id="tab-fair">
+    <h3>Is the asking price fair?</h3>
+    <p class="hint">Click the parcel location on the map (or press “Check this listing” in a listing popup), then enter the ad details.</p>
+    <div class="row">
+      <div><label>Latitude</label><input id="fp-lat" type="number" step="0.00001"></div>
+      <div><label>Longitude</label><input id="fp-lon" type="number" step="0.00001"></div>
+    </div>
+    <div class="row">
+      <div><label>İmar durumu</label><select id="fp-imar">{% for c in imar_classes %}<option>{{ c }}</option>{% endfor %}</select></div>
+      <div><label>Area (m²)</label><input id="fp-area" type="number" value="1000"></div>
+    </div>
+    <div class="row">
+      <div><label>Asking price (TL)</label><input id="fp-price" type="number" value="1500000"></div>
+      <div><label>Emsal</label><input id="fp-emsal" type="number" step="0.05" value="0"></div>
+    </div>
+    <label>Hisseli tapu?</label><select id="fp-hisseli"><option value="0">No (müstakil)</option><option value="1">Yes</option></select>
+    <button class="btn" id="fp-go">Check price</button>
+    <div id="fp-result"></div>
+  </section>
+
+  <section class="tab" id="tab-search">
+    <h3>Find best-value listings</h3>
+    <div class="row">
+      <div><label>Min budget (TL)</label><input id="s-bmin" type="number"></div>
+      <div><label>Max budget (TL)</label><input id="s-bmax" type="number" value="3000000"></div>
+    </div>
+    <div class="row">
+      <div><label>Min area (m²)</label><input id="s-amin" type="number"></div>
+      <div><label>Max area (m²)</label><input id="s-amax" type="number"></div>
+    </div>
+    <label>İmar durumu</label>
+    <div class="chips" id="s-imar">{% for c in imar_classes %}<label><input type="checkbox" value="{{ c }}" checked>{{ c }}</label>{% endfor %}</div>
+    <button class="btn" id="s-go">Search</button>
+    <p class="hint">Ranked by asking price ÷ predicted value (lowest = best value). Results are highlighted on the map.</p>
+    <div id="s-result"></div>
+  </section>
+
+  <section class="tab" id="tab-filter">
+    <h3>Filter listings &amp; predictions</h3>
+    <label>İmar durumu</label>
+    <div class="chips" id="f-imar">{% for c in imar_classes %}<label><input type="checkbox" value="{{ c }}" checked>{{ c }}</label>{% endfor %}</div>
+    <label>Value class (asking vs predicted, ±15 %)</label>
+    <div class="chips" id="f-class">
+      <label><input type="checkbox" value="underpriced" checked><span class="badge underpriced">underpriced</span></label>
+      <label><input type="checkbox" value="fair" checked><span class="badge fair">fair</span></label>
+      <label><input type="checkbox" value="overpriced" checked><span class="badge overpriced">overpriced</span></label>
+    </div>
+    <label>Colour points by</label>
+    <select id="f-color"><option value="class">Value class</option><option value="unit">Asking TL/m²</option><option value="pred">Predicted TL/m²</option></select>
+    <div id="f-summary" class="result"></div>
+  </section>
+
+  <section class="tab" id="tab-scenario">
+    <h3>What-if scenarios</h3>
+    <p class="hint"><b>A. New facility.</b> Click a location on the map, choose a facility and run. Distances are recomputed locally and the change in predicted value is mapped.</p>
+    <div class="row">
+      <div><label>Latitude</label><input id="sc-lat" type="number" step="0.00001"></div>
+      <div><label>Longitude</label><input id="sc-lon" type="number" step="0.00001"></div>
+    </div>
+    <div class="row">
+      <div><label>Facility</label><select id="sc-kind"><option value="transit">Metro / transit station</option><option value="park">Park</option><option value="school">School</option><option value="hospital">Hospital</option></select></div>
+      <div><label>Radius (km)</label><input id="sc-rad" type="number" value="6" min="1" max="15"></div>
+    </div>
+    <button class="btn" id="sc-go">Run facility scenario</button>
+    <div id="sc-result"></div>
+    <hr>
+    <p class="hint"><b>B. Change parcel rules</b> (emsal / imar / gabari) at the location above.</p>
+    <div class="row">
+      <div><label>Current imar</label><select id="sp-imar">{% for c in imar_classes %}<option {{ 'selected' if c=='Arsa' }}>{{ c }}</option>{% endfor %}</select></div>
+      <div><label>New imar</label><select id="sp-imar2"><option value="">(same)</option>{% for c in imar_classes %}<option>{{ c }}</option>{% endfor %}</select></div>
+    </div>
+    <div class="row">
+      <div><label>Current emsal</label><input id="sp-emsal" type="number" step="0.05" value="0"></div>
+      <div><label>New emsal</label><input id="sp-emsal2" type="number" step="0.05" value="0.6"></div>
+    </div>
+    <div class="row">
+      <div><label>Area (m²)</label><input id="sp-area" type="number" value="1000"></div>
+      <div><label>New gabari (m)</label><input id="sp-gab2" type="number" step="0.5"></div>
+    </div>
+    <button class="btn alt" id="sp-go">Run parcel scenario</button>
+    <div id="sp-result"></div>
+  </section>
+</aside>
+<div id="map"></div>
+</div>
+{% endblock %}
+{% block scripts %}<script src="{{ url_for('static', filename='app.js') }}"></script>{% endblock %}

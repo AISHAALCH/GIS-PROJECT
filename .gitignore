@@ -8,3 +8,6 @@ __pycache__/
 .DS_Store
 app/static/generated/scenario_*.png
 data/processed/uploaded_listings.csv
+
+.venv/
+Safranbolu_listings_FINAL*.xlsx

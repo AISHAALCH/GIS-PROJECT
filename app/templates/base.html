@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{ team.title }} — Safranbolu</title>
+<link rel="stylesheet" href="{{ url_for('static', filename='vendor/leaflet/leaflet.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+<header class="top">
+  <div class="brand">
+    <div class="title">{{ team.title }}</div>
+    <div class="sub">Study area: {{ team.study_area }} · {{ team.course }}</div>
+    <div class="sub team-line">
+      Group: {% for m in team.members %}<b>{{ m[0] }}</b> ({{ m[1] }}){% if not loop.last %}, {% endif %}{% endfor %}
+      · Supervisor: <b>{{ team.supervisor }}</b>
+    </div>
+  </div>
+  <nav>
+    <a href="/" class="{{ 'on' if page=='map' }}">Map &amp; tools</a>
+    <a href="/data" class="{{ 'on' if page=='data' }}">Upload · Retrain · Download</a>
+    <a href="/model" class="{{ 'on' if page=='model' }}">Model &amp; analysis</a>
+    <a href="/about" class="{{ 'on' if page=='about' }}">About</a>
+  </nav>
+</header>
+<main>{% block content %}{% endblock %}</main>
+<footer class="disclaimer">
+  ⚠️ Results are guidance only and are <b>not an official appraisal</b> by a licensed valuation expert (SPK lisanslı değerleme uzmanı).
+  Values are model estimates from {{ meta.n_train }} asking-price listings · model {{ meta.model }} {{ meta.version }} ({{ meta.date }}).
+</footer>
+<script src="{{ url_for('static', filename='vendor/leaflet/leaflet.js') }}"></script>
+{% block scripts %}{% endblock %}
+</body>
+</html>

@@ -1,0 +1,40 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="page">
+  <div class="card">
+    <h3>{{ team.title }}</h3>
+    <p>{{ team.course }} · Study area: {{ team.study_area }}</p>
+    <p><b>Group members:</b><br>{% for m in team.members %}{{ m[0] }} — {{ m[1] }}<br>{% endfor %}</p>
+    <p><b>Supervisor:</b> {{ team.supervisor }}</p>
+  </div>
+  <div class="card">
+    <h3>What the system does</h3>
+    <p>It estimates the land value (TL/m²) of any location in Safranbolu from 299 manually collected “Satılık Arsa / Tarla” listings
+      (collected 10–17 December 2026 from publicly visible listings; parcel centroids checked on TKGM Parsel Sorgu), 27 features and a
+      machine-learning model selected by spatial block cross-validation. Buyers can check whether an asking price is fair, appraisers and
+      municipalities can explore the price index map and run planning scenarios.</p>
+    <h3>Features (all stored on this server)</h3>
+    <ul>
+      <li><b>Ad details:</b> imar durumu (level + konut/ticari flags), parcel area (log), emsal, gabari, hisseli tapu</li>
+      <li><b>Remote sensing:</b> NDVI, NDBI, MNDWI (Sentinel-2 L2A, 22 Oct 2026, 10/20 m), elevation and slope (Copernicus GLO-30 DEM),
+        built-up / tree / cropland share in a 330 m window (ESA WorldCover 2021, 10 m), built-up share 2020 and built-up change 2000–2020 (GHSL GHS-BUILT-S R2023A, 100 m)</li>
+      <li><b>Accessibility (OpenStreetMap, Dec 2026):</b> distance to Safranbolu centre, Karabük centre, main roads, any road, schools, hospitals, parks,
+        public transport, rivers/lakes; road density</li>
+    </ul>
+    <h3>How values are shown</h3>
+    <ul>
+      <li>The value and index maps show a <b>reference parcel</b> (1000 m², arsa, müstakil tapu, emsal 0) at every 30 m cell, so locations can be compared.</li>
+      <li>Price index = predicted TL/m² ÷ study-area median × 100.</li>
+      <li>Fair-price label: asking ÷ predicted &lt; 0.85 = underpriced, 0.85–1.15 = fair, &gt; 1.15 = overpriced. For the collected listings the
+        prediction comes from spatial cross-validation, so no listing is judged by a model that saw its own price.</li>
+    </ul>
+    <h3>Standalone backend</h3>
+    <p>The trained model, all feature layers and every processing step (prediction, scenarios, upload, retraining, map generation) run on this server.
+      No Google Earth Engine, Google Maps or other external API is called while the application runs. The OpenStreetMap basemap is an optional
+      background; the Sentinel-2 image served from the backend works as an offline basemap.</p>
+    <h3>Limitations</h3>
+    <p>Listings are asking prices, not sale prices; 299 points cover rural villages much better than the urban core; ad details such as emsal
+      and gabari are missing for most listings. <b>Results are guidance only and not an official appraisal by a licensed valuation expert.</b></p>
+  </div>
+</div>
+{% endblock %}

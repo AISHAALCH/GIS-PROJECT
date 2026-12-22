@@ -1,0 +1,76 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="page">
+  <div class="grid2">
+    <div class="card">
+      <h3>1. Upload new listings (labels)</h3>
+      <p class="hint">CSV or GeoJSON (points, WGS84). Required: <code>latitude, longitude, area_m2, fiyat_tl, imar</code>.
+        Optional: <code>emsal, gabari_m, hisseli (0/1), ilan_tarihi</code>.
+        Valid imar values: {{ imar_classes|join(', ') }}. Do not include seller names or phone numbers.</p>
+      <p><a href="/download/listing_template.csv">⬇ Download listing template (CSV)</a></p>
+      <input type="file" id="up-l" accept=".csv,.geojson,.json">
+      <button class="btn" onclick="upload('l')">Validate &amp; upload</button>
+      <div id="up-l-res"></div>
+    </div>
+    <div class="card">
+      <h3>2. Upload feature data</h3>
+      <p class="hint">New facilities as points (CSV with <code>latitude, longitude, name</code> or GeoJSON). The chosen distance layer is recomputed on the server for the whole study area.</p>
+      <p><a href="/download/feature_template.csv">⬇ Download feature template (CSV)</a></p>
+      <label>Layer to update</label>
+      <select id="up-layer">{% for l in upload_layers %}<option value="{{ l }}">{{ l }}</option>{% endfor %}</select>
+      <input type="file" id="up-f" accept=".csv,.geojson,.json" style="margin-top:6px">
+      <button class="btn" onclick="upload('f')">Validate &amp; upload</button>
+      <div id="up-f-res"></div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h3>3. Update the trained model</h3>
+    <p class="hint">Retrains all models (RandomForest, XGBoost, LightGBM × 3 configurations) with spatial block CV on the base listings plus every uploaded listing, keeps the best, re-predicts the 30 m grid and refreshes the price index map. Takes about 30–60 s.</p>
+    <p>Current model: <b id="cur-model">{{ meta.model }} {{ meta.version }}</b> ({{ meta.date }}) · R² = {{ '%.3f'|format(meta.metrics.R2) }} (TL/m²), R²(log) = {{ '%.3f'|format(meta.metrics.R2_log) }}, RMSE = {{ '%.0f'|format(meta.metrics.RMSE_TL_m2) }} TL/m² · n = {{ meta.n_train }}</p>
+    <button class="btn alt" id="rt-go" onclick="retrain()">Retrain model</button>
+    <div id="rt-res"></div>
+  </div>
+
+  <div class="card">
+    <h3>4. Download the valuation results</h3>
+    <ul>
+      <li><a href="/download/listing_predictions.csv">listing_predictions.csv</a> — every listing with predicted value, asking/predicted ratio and value class</li>
+      <li><a href="/download/predicted_value_30m.tif">predicted_value_30m.tif</a> — land value map, TL/m² (GeoTIFF, EPSG:32636, 30 m)</li>
+      <li><a href="/download/price_index_30m.tif">price_index_30m.tif</a> — land price index, study-area median = 100 (GeoTIFF)</li>
+      <li><a href="/download/value_points.geojson">value_points.geojson</a> — listing point layer (public variables only)</li>
+      <li><a href="/download/model_comparison.csv">model_comparison.csv</a> · <a href="/download/model_meta.json">model_meta.json</a></li>
+    </ul>
+  </div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+const fmt = (v, d = 0) => (v === null || v === undefined || isNaN(v)) ? "–" : Number(v).toLocaleString("tr-TR", { maximumFractionDigits: d });
+async function upload(kind) {
+  const inp = document.getElementById(kind === "l" ? "up-l" : "up-f"), out = document.getElementById(kind === "l" ? "up-l-res" : "up-f-res");
+  if (!inp.files.length) { out.innerHTML = `<div class="error">Choose a file first.</div>`; return; }
+  const fd = new FormData(); fd.append("file", inp.files[0]);
+  if (kind === "f") fd.append("layer", document.getElementById("up-layer").value);
+  out.innerHTML = `<div class="result">Validating…</div>`;
+  const r = await fetch(kind === "l" ? "/api/upload/listings" : "/api/upload/features", { method: "POST", body: fd });
+  const j = await r.json();
+  out.innerHTML = j.ok ? `<div class="okmsg">✔ ${j.message}</div>` :
+    `<div class="error"><b>Upload rejected:</b><ul>${(j.errors || [j.error]).map(e => `<li>${e}</li>`).join("")}</ul></div>`;
+}
+async function retrain() {
+  const b = document.getElementById("rt-go"), out = document.getElementById("rt-res");
+  b.disabled = true; out.innerHTML = `<div class="result">Retraining and re-predicting the map… please wait.</div>`;
+  try {
+    const r = await (await fetch("/api/retrain", { method: "POST" })).json();
+    const row = (m) => `<td>${m.version}</td><td>${m.date}</td><td>${m.model}</td><td>${m.n_train}</td><td>${fmt(m.metrics.R2, 3)}</td><td>${fmt(m.metrics.R2_log, 3)}</td><td>${fmt(m.metrics.RMSE_TL_m2)}</td>`;
+    out.innerHTML = `<div class="okmsg">✔ Model updated. Maps, price index and listing predictions were regenerated.</div>
+      <table class="t"><tr><th></th><th>Version</th><th>Date</th><th>Model</th><th>n</th><th>R² (TL/m²)</th><th>R² (log)</th><th>RMSE TL/m²</th></tr>
+      <tr><td><b>Before</b></td>${row(r.before)}</tr><tr class="best"><td><b>After</b></td>${row(r.after)}</tr></table>
+      <p class="hint">Open “Map &amp; tools” to see the updated maps.</p>`;
+    document.getElementById("cur-model").textContent = r.after.model + " " + r.after.version;
+  } catch (e) { out.innerHTML = `<div class="error">${e.message}</div>`; }
+  b.disabled = false;
+}
+</script>
+{% endblock %}
