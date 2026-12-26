@@ -1,27 +1,44 @@
 """
 A GIS and ML-Based Land Parcel Valuation System for Decision Support
-Safranbolu, Karabük, Türkiye — CME434 Geographic Information Systems
+Safranbolu (Karabük), Türkiye — CME434 Geographic Information Systems
 
-Standalone Web GIS application using Python, Streamlit, and Folium/Leaflet.
-All ML inference, spatial interpolation, validation, and retraining run 100% locally.
+Standalone Streamlit + Folium/Leaflet Web GIS application powered directly by
+the project's real LightGBM backend (app/core.py), 299 TKGM-verified Safranbolu
+listings, Sentinel-2 offline RGB basemap, and 30 m predicted value / price index
+raster overlays. Zero external APIs are called at runtime.
 """
 
 from __future__ import annotations
 
+import base64
+import io
+import json
 import math
+import sys
+from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 import altair as alt
 import folium
 import numpy as np
 import pandas as pd
+from PIL import Image
 import streamlit as st
 from streamlit_folium import st_folium
 
-import utils
+# Wire up the team's shared backend modules (read-only imports; real data untouched)
+ROOT = Path(__file__).resolve().parent
+APP_DIR = ROOT / "app"
+SRC_DIR = ROOT / "src"
+for _p in (str(APP_DIR), str(SRC_DIR)):
+    if _p not in sys.path:
+        sys.path.insert(0, _p)
+
+import core  # noqa: E402
+from config import FIGS, MODELS, PROCESSED, ROOT as CFG_ROOT  # noqa: E402
 
 # ---------------------------------------------------------------------------
-# Page Configuration & Styling
+# Page Configuration, Persistent Sidebar & Mandatory Disclaimer
 # ---------------------------------------------------------------------------
 st.set_page_config(
     page_title="Safranbolu Land Valuation DSS | CME434",
@@ -58,7 +75,7 @@ st.warning(
 CUSTOM_CSS = """
 <style>
     .block-container {
-        padding-top: 1.1rem;
+        padding-top: 1.0rem;
         padding-bottom: 2rem;
     }
     /* Unified calm Slate-Teal monochrome styling for all Material icons */
@@ -75,76 +92,73 @@ CUSTOM_CSS = """
         color: #356070 !important;
     }
     .header-card {
-        background: linear-gradient(135deg, #1b3644 0%, #2b5063 60%, #3d6d7d 100%);
+        background: linear-gradient(135deg, #12324a 0%, #1e4b63 60%, #2f697d 100%);
         color: #f8fafc;
         padding: 1rem 1.35rem;
         border-radius: 12px;
         margin-bottom: 0.75rem;
-        box-shadow: 0 4px 14px rgba(27, 54, 68, 0.14);
+        box-shadow: 0 4px 14px rgba(18, 50, 74, 0.16);
     }
     .header-title {
-        font-size: 1.32rem;
+        font-size: 1.3rem;
         font-weight: 700;
         margin: 0;
         line-height: 1.3;
     }
     .header-subtitle {
-        font-size: 0.88rem;
-        opacity: 0.9;
+        font-size: 0.87rem;
+        opacity: 0.92;
         margin-top: 0.25rem;
-    }
-    .mode-pill-demo {
-        display: inline-block;
-        background: #f3efe6;
-        color: #6b532e;
-        border: 1px solid #d6c5a3;
-        padding: 0.18rem 0.65rem;
-        border-radius: 999px;
-        font-size: 0.78rem;
-        font-weight: 700;
-        letter-spacing: 0.02em;
     }
     .mode-pill-real {
         display: inline-block;
-        background: #e6f1ee;
-        color: #27594f;
-        border: 1px solid #9cc2b8;
-        padding: 0.18rem 0.65rem;
+        background: #e3f5ee;
+        color: #145a44;
+        border: 1px solid #7fc5ac;
+        padding: 0.18rem 0.7rem;
         border-radius: 999px;
-        font-size: 0.78rem;
+        font-size: 0.77rem;
         font-weight: 700;
         letter-spacing: 0.02em;
     }
     .verdict-under {
-        background: #f1f7f5;
-        border: 1.5px solid #5e9688;
-        border-left: 5px solid #3c7568;
+        background: #eef8f3;
+        border: 1.5px solid #4fa37f;
+        border-left: 5px solid #1a9850;
         border-radius: 12px;
         padding: 1rem 1.2rem;
-        color: #234d44;
+        color: #124d31;
     }
     .verdict-fair {
-        background: #f2f6f9;
-        border: 1.5px solid #6e92ad;
-        border-left: 5px solid #356070;
+        background: #eff5fb;
+        border: 1.5px solid #6b96c4;
+        border-left: 5px solid #4575b4;
         border-radius: 12px;
         padding: 1rem 1.2rem;
-        color: #1f3c4d;
+        color: #1a3b5c;
     }
     .verdict-over {
-        background: #faf3f3;
-        border: 1.5px solid #bd8888;
-        border-left: 5px solid #965757;
+        background: #fdf0ef;
+        border: 1.5px solid #d97a74;
+        border-left: 5px solid #d73027;
         border-radius: 12px;
         padding: 1rem 1.2rem;
-        color: #633535;
+        color: #7c1f1a;
     }
     .info-card {
-        background: #f8fafb;
+        background: #f8fafc;
         border: 1px solid #dce5ec;
         border-radius: 10px;
         padding: 0.9rem 1rem;
         margin-bottom: 0.65rem;
+    }
+    .badge-pill {
+        display: inline-block;
+        padding: 2px 9px;
+        border-radius: 999px;
+        font-size: 0.76rem;
+        font-weight: 700;
+        color: #ffffff;
     }
     .inline-svg {
         display: inline-block;
@@ -155,28 +169,49 @@ CUSTOM_CSS = """
 """
 st.markdown(CUSTOM_CSS, unsafe_allow_html=True)
 
-
 # ---------------------------------------------------------------------------
-# Color & Formatting Helpers (Diverging Heatmap + Calm Unified UI Icons)
+# Constants, Colors & Formatting Helpers
 # ---------------------------------------------------------------------------
-VALUE_CLASS_COLORS: Dict[str, str] = {
-    "Very Low (<70)": "#2b83ba",
-    "Low (70–90)": "#74add1",
-    "Medium (90–115)": "#fdae61",
-    "High (115–145)": "#f46d43",
-    "Very High (>145)": "#d7191c",
+CLASS_COLORS: Dict[str, str] = {
+    "underpriced": "#1a9850",
+    "fair": "#4575b4",
+    "overpriced": "#d73027",
+    "unknown": "#94a3b8",
 }
 
-VALUE_CLASS_ORDER: List[str] = list(VALUE_CLASS_COLORS.keys())
+MAGMA_STOPS = ["#fcfdbf", "#fc8961", "#b73779", "#51127c", "#000004"]
 
 NAV_OPTIONS: List[str] = [
     ":material/map: Valuation Map & Price Index",
     ":material/balance: Fair-Price Check (Buyers)",
     ":material/workspace_premium: Search & Best-Value Listings",
-    ":material/tune: What-If Scenario Simulation",
-    ":material/upload_file: Upload Data & Retrain Model",
-    ":material/download: Download Valuation Results",
+    ":material/tune: What-If Scenarios",
+    ":material/upload_file: Upload & Retrain Model",
+    ":material/analytics: Model & Spatial Analysis",
+    ":material/download: Download Results & About",
 ]
+
+SAFRANBOLU_DEFAULT_CENTER = (41.2508, 32.6930)
+
+
+def fmt_tl(v: Any) -> str:
+    if v is None or (isinstance(v, float) and not math.isfinite(v)):
+        return "—"
+    return f"{float(v):,.0f} TL"
+
+
+def fmt_tl_m2(v: Any) -> str:
+    if v is None or (isinstance(v, float) and not math.isfinite(v)):
+        return "—"
+    return f"{float(v):,.0f} TL/m²"
+
+
+def color_ramp_log(v: float, lo: float = 100.0, hi: float = 15000.0) -> str:
+    if not np.isfinite(v) or v <= 0:
+        return "#94a3b8"
+    t = (math.log10(max(v, 1.0)) - math.log10(lo)) / (math.log10(hi) - math.log10(lo))
+    t = max(0.0, min(0.999, t))
+    return MAGMA_STOPS[int(t * len(MAGMA_STOPS))]
 
 
 def _inline_svg_pin(color: str = "#356070", size: int = 16) -> str:
@@ -197,21 +232,13 @@ def _inline_svg_target(color: str = "#356070", size: int = 16) -> str:
     )
 
 
-def _inline_svg_badge(color: str = "#356070", size: int = 18) -> str:
-    return (
-        f'<svg class="inline-svg" width="{size}" height="{size}" viewBox="0 0 24 24" '
-        f'fill="none" stroke="{color}" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">'
-        f'<circle cx="12" cy="12" r="9"/><polyline points="9 12 11 14 15 10"/></svg>'
-    )
-
-
 def _folium_calm_pin(color: str = "#356070", label: str = "") -> folium.DivIcon:
-    """Create a calm, unified minimalist SVG map pin or numbered badge for Folium."""
+    """Minimalist SVG pin or numbered circular badge for Leaflet markers."""
     if label:
         html = (
             f'<div style="width:26px;height:26px;border-radius:50%;'
             f'background:{color};border:2px solid #ffffff;'
-            f'box-shadow:0 2px 6px rgba(15,23,42,0.28);'
+            f'box-shadow:0 2px 6px rgba(15,23,42,0.32);'
             f'color:#ffffff;font-family:Segoe UI,Arial,sans-serif;'
             f'font-size:11px;font-weight:700;display:flex;'
             f'align-items:center;justify-content:center;">{label}</div>'
@@ -220,7 +247,7 @@ def _folium_calm_pin(color: str = "#356070", label: str = "") -> folium.DivIcon:
 
     svg = (
         f'<svg width="26" height="34" viewBox="0 0 26 34" xmlns="http://www.w3.org/2000/svg" '
-        f'style="filter:drop-shadow(0 2px 4px rgba(15,23,42,0.28));">'
+        f'style="filter:drop-shadow(0 2px 4px rgba(15,23,42,0.3));">'
         f'<path d="M13 1C6.9 1 2 5.9 2 12c0 8.2 11 20 11 20s11-11.8 11-20C24 5.9 19.1 1 13 1z" '
         f'fill="{color}" stroke="#ffffff" stroke-width="2"/>'
         f'<circle cx="13" cy="12" r="4.2" fill="#ffffff"/>'
@@ -229,53 +256,83 @@ def _folium_calm_pin(color: str = "#356070", label: str = "") -> folium.DivIcon:
     return folium.DivIcon(html=svg, icon_size=(26, 34), icon_anchor=(13, 32))
 
 
-def index_to_color(price_index: float) -> str:
-    """Map a Land Price Index value (median = 100) to a diverging cartographic palette."""
-    if price_index < 70.0:
-        return "#2b83ba"
-    if price_index < 90.0:
-        return "#74add1"
-    if price_index < 115.0:
-        return "#fdae61"
-    if price_index < 145.0:
-        return "#f46d43"
-    return "#d7191c"
+# ---------------------------------------------------------------------------
+# Backend Bootstrap & Fast In-Memory Overlay Encoding (Read-Only on Disk)
+# ---------------------------------------------------------------------------
+@st.cache_resource(show_spinner="Loading Safranbolu LightGBM model & 30 m spatial layers...")
+def init_backend() -> Dict[str, Any]:
+    """Initialize app/core.py once (strictly read-only when outputs exist)."""
+    if not core.STATE:
+        core.load()
+    return core.STATE
 
 
-def fmt_tl(val: float) -> str:
-    return f"{val:,.0f} TL"
+@st.cache_data(show_spinner=False)
+def encode_overlay_data_uri(
+    img_path_str: str,
+    mtime: float,
+    max_dim: int = 1024,
+    prefer_lossy: bool = False,
+) -> str:
+    """
+    Encode a local PNG raster overlay into a compact WebP base64 data URI in memory
+    (preserving full alpha transparency) for instant Leaflet rendering inside Streamlit.
+    NEVER modifies files on disk.
+    """
+    p = Path(img_path_str)
+    with Image.open(p) as im:
+        w, h = im.size
+        if max(w, h) > max_dim:
+            scale = max_dim / float(max(w, h))
+            im = im.resize(
+                (max(1, int(w * scale)), max(1, int(h * scale))),
+                Image.Resampling.BILINEAR,
+            )
+        buf = io.BytesIO()
+        try:
+            im.save(
+                buf,
+                format="WEBP",
+                quality=76 if prefer_lossy else 84,
+                method=4,
+            )
+            mime = "image/webp"
+        except Exception:
+            im.save(buf, format="PNG", optimize=True)
+            mime = "image/png"
+    b64 = base64.b64encode(buf.getvalue()).decode("ascii")
+    return f"data:{mime};base64,{b64}"
 
 
-def fmt_tl_m2(val: float) -> str:
-    return f"{val:,.0f} TL/m²"
+def get_overlay_uri(rel_url: str, prefer_jpeg: bool = False) -> Tuple[Optional[str], Path]:
+    """Resolve an overlay relative URL under app/static/ into a cached data URI."""
+    full_path = APP_DIR / "static" / rel_url
+    if not full_path.exists():
+        return None, full_path
+    return (
+        encode_overlay_data_uri(
+            str(full_path),
+            mtime=full_path.stat().st_mtime,
+            max_dim=1024,
+            prefer_lossy=prefer_jpeg,
+        ),
+        full_path,
+    )
+
+
+def get_listings_df() -> pd.DataFrame:
+    df = pd.read_csv(PROCESSED / "listing_predictions.csv")
+    return df
 
 
 # ---------------------------------------------------------------------------
-# Session State Initialization (Cached Initial Load)
+# Persistent Header & Sidebar Controls
 # ---------------------------------------------------------------------------
-@st.cache_resource(show_spinner="Initializing Safranbolu GIS & ML Valuation Engine...")
-def _bootstrap_initial_state() -> Dict[str, Any]:
-    return utils.load_initial_system()
+def render_chrome(state: Dict[str, Any]) -> Tuple[str, bool]:
+    meta = state["meta"]
+    metrics = meta.get("metrics", {})
+    overlays = state["overlays"]
 
-
-def get_system_state() -> Dict[str, Any]:
-    """Return mutable session state seeded once from the plug-and-play loader."""
-    if "dss_state" not in st.session_state:
-        base = _bootstrap_initial_state()
-        st.session_state["dss_state"] = {
-            **base,
-            "df": base["df"].copy(),
-            "metrics": dict(base["metrics"]),
-            "retrain_history": list(base["retrain_history"]),
-        }
-    return st.session_state["dss_state"]
-
-
-# ---------------------------------------------------------------------------
-# Persistent Branding, Mode Indicator & Disclaimer (Every Page)
-# ---------------------------------------------------------------------------
-def render_persistent_chrome(state: Dict[str, Any]) -> Tuple[str, bool]:
-    """Render sidebar navigation, map settings, model status, and top mode banner."""
     with st.sidebar:
         st.divider()
         st.markdown("### :material/explore: Navigation")
@@ -286,768 +343,604 @@ def render_persistent_chrome(state: Dict[str, Any]) -> Tuple[str, bool]:
         )
 
         st.divider()
-        st.markdown("### :material/layers: Standalone Map Settings")
+        st.markdown("### :material/layers: Map Basemap")
         use_osm = st.toggle(
             "Optional Online Basemap (OpenStreetMap)",
             value=False,
             help=(
-                "OFF = 100% offline vector mode using local Safranbolu boundary, "
-                "road corridors, graticule, valuation grid, and mahalle polygons. "
-                "ON = adds OpenStreetMap tiles as an optional background layer."
+                "OFF = 100% offline mode using the local Sentinel-2 RGB satellite image "
+                "and 30 m predicted value / price index overlays. "
+                "ON = adds optional OpenStreetMap street tiles underneath."
             ),
         )
         if not use_osm:
-            st.caption("Running in **Offline Local Vector Mode** (zero external requests).")
+            st.caption("Offline mode: local Sentinel-2 RGB (2026-10-22) + 30 m rasters.")
         else:
-            st.caption("Optional OpenStreetMap background tiles enabled.")
+            st.caption("Optional OpenStreetMap tiles enabled alongside local layers.")
 
         st.divider()
-        metrics = state["metrics"]
         st.markdown("### :material/analytics: Active Model Status")
         st.caption(
-            f"**Mode:** {state['mode_label']}  \n"
-            f"**Source:** `{state['data_source']}`  \n"
-            f"**Version:** `{metrics.get('model_version', 'v1.0')}`  \n"
-            f"**Updated:** {metrics.get('trained_at', '—')}  \n"
-            f"**Parcels:** {len(state['df']):,}  \n"
-            f"**R²:** `{metrics.get('r2', 0.0):.3f}` | **RMSE:** `{metrics.get('rmse', 0.0):,.0f} TL/m²`"
+            f"**Mode:** Real Data Mode  \n"
+            f"**Model:** `{meta.get('model', 'LightGBM')}` `{meta.get('version', 'v1')}`  \n"
+            f"**Updated:** {meta.get('date', '—')}  \n"
+            f"**Listings:** {meta.get('n_train', 299):,} verified parcels  \n"
+            f"**R² (log):** `{metrics.get('R2_log', 0.0):.3f}` | **R²:** `{metrics.get('R2', 0.0):.3f}`  \n"
+            f"**RMSE:** `{metrics.get('RMSE_TL_m2', 0.0):,.0f} TL/m²`  \n"
+            f"**Median (Index=100):** `{overlays.get('median_tl_m2', 0.0):,.0f} TL/m²`"
         )
-
-    # Top Persistent Header Banner + Mode Badge
-    is_real = state["mode"] in ("real", "real_partial")
-    pill_html = (
-        f'<span class="mode-pill-real">● {state["mode_label"].upper()}</span>'
-        if is_real
-        else '<span class="mode-pill-demo">● DEMO MODE — SYNTHETIC SAFRANBOLU DATA</span>'
-    )
-    mode_hint = (
-        f"Loaded from local files ({state['data_source']})."
-        if is_real
-        else "Real files not found in data/ or model/. Using 300 synthetic Safranbolu parcels & local Random Forest model — drop real files into data/ and model/ to auto-switch."
-    )
 
     st.markdown(
         f"""
         <div class="header-card">
             <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
                 <div class="header-title">A GIS and ML-Based Land Parcel Valuation System for Decision Support</div>
-                <div>{pill_html}</div>
+                <div><span class="mode-pill-real">● REAL DATA MODE — {meta.get('model', 'LightGBM').upper()} {meta.get('version', 'v1').upper()}</span></div>
             </div>
             <div class="header-subtitle">
-                Safranbolu, Karabük, Türkiye &nbsp;|&nbsp; CME434 Geographic Information Systems, Karabük University &nbsp;|&nbsp; Supervisor: Dr. Öğr. Üyesi Sohaib K. M. Abujayyab
+                Study Area: Safranbolu (Karabük), Türkiye &nbsp;|&nbsp; CME434 Geographic Information Systems, Karabük University &nbsp;|&nbsp; Supervisor: Dr. Öğr. Üyesi Sohaib K. M. Abujayyab
             </div>
-            <div style="font-size:0.78rem; opacity:0.84; margin-top:4px;">{mode_hint}</div>
+            <div style="font-size:0.78rem; opacity:0.86; margin-top:4px;">
+                299 TKGM-verified listings · 27 spatial/remote-sensing/OSM features · 30 m Sentinel-2 RGB &amp; LightGBM overlays · 100% standalone local backend
+            </div>
         </div>
         """,
         unsafe_allow_html=True,
     )
-
     return page, use_osm
 
 
 # ---------------------------------------------------------------------------
-# Offline-Capable Folium Map Builder
+# Leaflet / Folium Map Builder (Matches Coworker's Exact Layers & Legend)
 # ---------------------------------------------------------------------------
-def _add_offline_base_layers(m: folium.Map, use_osm: bool) -> None:
-    """Add crisp offline vector canvas styling, graticule, study-area boundary, and local roads."""
-    if not use_osm:
-        m.get_root().header.add_child(
-            folium.Element(
-                "<style>.leaflet-container { background: #edf2f7 !important; }</style>"
-            )
-        )
+def _add_coworker_legend(m: folium.Map, overlays: Dict[str, Any]) -> None:
+    ix = overlays["index"]
+    val = overlays["value"]
+    med = overlays["median_tl_m2"]
 
-    # Local coordinate graticule (light reference grid)
-    graticule_group = folium.FeatureGroup(
-        name="Local Coordinate Graticule", show=not use_osm
+    ix_rows = "".join(
+        f'<div><span style="display:inline-block;width:14px;height:10px;background:{col};'
+        f'border-radius:2px;margin-right:6px;vertical-align:middle;"></span>{lab}</div>'
+        for lab, col in zip(ix["labels"], ix["colors"])
     )
-    for lat in np.arange(41.20, 41.31, 0.02):
-        folium.PolyLine(
-            locations=[[float(lat), 32.60], [float(lat), 32.84]],
-            color="#cbd5e1",
-            weight=0.8,
-            dash_array="4,4",
-            opacity=0.75,
-        ).add_to(graticule_group)
-    for lon in np.arange(32.62, 32.84, 0.03):
-        folium.PolyLine(
-            locations=[[41.19, float(lon)], [41.31, float(lon)]],
-            color="#cbd5e1",
-            weight=0.8,
-            dash_array="4,4",
-            opacity=0.75,
-        ).add_to(graticule_group)
-    graticule_group.add_to(m)
+    cls_rows = "".join(
+        f'<div><span style="display:inline-block;width:10px;height:10px;background:{col};'
+        f'border-radius:50%;margin-right:7px;vertical-align:middle;border:1px solid #222;"></span>{name}</div>'
+        for name, col in list(CLASS_COLORS.items())[:3]
+    )
 
-    # Study-area boundary polygon
-    boundary_gj = {
-        "type": "FeatureCollection",
-        "features": [
-            {
-                "type": "Feature",
-                "geometry": {
-                    "type": "Polygon",
-                    "coordinates": [utils.SAFRANBOLU_STUDY_BOUNDARY],
-                },
-                "properties": {"name": "Safranbolu Study Area"},
-            }
-        ],
-    }
-    folium.GeoJson(
-        boundary_gj,
-        name="Safranbolu Study Area Boundary",
-        style_function=lambda _: {
-            "fillColor": "#ffffff" if not use_osm else "transparent",
-            "fillOpacity": 0.45 if not use_osm else 0.0,
-            "color": "#1e3a5f",
-            "weight": 2.0,
-            "dashArray": "6,4",
-        },
-        tooltip="Safranbolu Study Area (Karabük, Türkiye)",
-    ).add_to(m)
-
-    # Local reference road corridors (offline orientation)
-    roads_group = folium.FeatureGroup(name="Local Road Corridors", show=True)
-    for road in utils.LOCAL_MAIN_ROADS:
-        latlon = [[c[1], c[0]] for c in road["coords"]]
-        folium.PolyLine(
-            locations=latlon,
-            color="#64748b",
-            weight=2.2,
-            opacity=0.75,
-            tooltip=road["name"],
-        ).add_to(roads_group)
-    roads_group.add_to(m)
-
-
-def _add_price_index_legend(m: folium.Map, median_tl_m2: float) -> None:
-    """Attach a clean floating cartographic legend to the Folium map."""
     legend_html = f"""
     <div style="
         position: fixed;
-        bottom: 24px;
-        left: 18px;
+        bottom: 22px;
+        right: 16px;
         z-index: 9999;
         background: rgba(255, 255, 255, 0.94);
         border: 1px solid #cbd5e1;
-        border-radius: 10px;
-        padding: 10px 12px;
+        border-radius: 9px;
+        padding: 8px 11px;
         font-family: 'Segoe UI', Arial, sans-serif;
-        font-size: 12px;
+        font-size: 11.5px;
+        line-height: 1.35;
         color: #0f172a;
-        box-shadow: 0 4px 12px rgba(15, 23, 42, 0.14);
+        box-shadow: 0 3px 12px rgba(15, 23, 42, 0.18);
         min-width: 195px;
     ">
-        <div style="font-weight:700; margin-bottom:4px; color:#0f2942;">
-            Land Price Index (Median = 100)
+        <div style="font-weight:700;color:#12324a;">Price Index <span style="font-weight:400;">(median = 100)</span></div>
+        <div style="font-size:10.5px;color:#475569;margin-bottom:4px;">Study-area median: <b>{med:,.0f} TL/m²</b></div>
+        {ix_rows}
+        <hr style="margin:5px 0;border:0;border-top:1px solid #e2e8f0;"/>
+        <div style="font-weight:700;color:#12324a;">Predicted Value (TL/m²)</div>
+        <div style="height:10px;width:100%;border-radius:3px;margin:3px 0;
+            background:linear-gradient(to right,#fcfdbf,#fc8961,#b73779,#51127c,#000004);"></div>
+        <div style="display:flex;justify-content:space-between;font-size:10.5px;color:#475569;">
+            <span>{val['vmin']:,.0f}</span><span>{val['vmax']:,.0f}</span>
         </div>
-        <div style="font-size:11px; color:#475569; margin-bottom:6px;">
-            Study-Area Median: <strong>{median_tl_m2:,.0f} TL/m²</strong>
-        </div>
-        <div><span style="display:inline-block;width:12px;height:12px;background:#d7191c;border-radius:3px;margin-right:6px;"></span>Very High (&gt; 145)</div>
-        <div><span style="display:inline-block;width:12px;height:12px;background:#f46d43;border-radius:3px;margin-right:6px;"></span>High (115 – 145)</div>
-        <div><span style="display:inline-block;width:12px;height:12px;background:#fdae61;border-radius:3px;margin-right:6px;"></span>Medium (90 – 115)</div>
-        <div><span style="display:inline-block;width:12px;height:12px;background:#74add1;border-radius:3px;margin-right:6px;"></span>Low (70 – 90)</div>
-        <div><span style="display:inline-block;width:12px;height:12px;background:#2b83ba;border-radius:3px;margin-right:6px;"></span>Very Low (&lt; 70)</div>
+        <hr style="margin:5px 0;border:0;border-top:1px solid #e2e8f0;"/>
+        <div style="font-weight:700;color:#12324a;margin-bottom:2px;">Listings (±15% Fair Band)</div>
+        {cls_rows}
     </div>
     """
     m.get_root().html.add_child(folium.Element(legend_html))
 
 
-def create_valuation_map(
-    df_filtered: pd.DataFrame,
-    df_all: pd.DataFrame,
-    median_pred_tl_m2: float,
+def build_base_leaflet_map(
+    state: Dict[str, Any],
     use_osm: bool,
-    overlay_mode: str,
-    selected_parcel_id: Optional[str] = None,
-    clicked_coord: Optional[Tuple[float, float]] = None,
+    show_s2: bool = True,
+    show_index: bool = True,
+    show_value: bool = False,
+    center: Tuple[float, float] = SAFRANBOLU_DEFAULT_CENTER,
+    zoom: int = 11,
+    add_legend: bool = True,
 ) -> folium.Map:
-    """Construct the main Safranbolu Valuation & Price Index Leaflet/Folium map."""
-    center_lat = (
-        float(df_filtered["latitude"].mean())
-        if not df_filtered.empty
-        else utils.SAFRANBOLU_CENTER[0]
-    )
-    center_lon = (
-        float(df_filtered["longitude"].mean())
-        if not df_filtered.empty
-        else utils.SAFRANBOLU_CENTER[1]
-    )
-
+    """Build a Leaflet map with Sentinel-2 RGB, 30 m Price Index, 30 m Value & Safranbolu boundary."""
     m = folium.Map(
-        location=[center_lat, center_lon],
-        zoom_start=13,
+        location=[center[0], center[1]],
+        zoom_start=zoom,
         tiles="OpenStreetMap" if use_osm else None,
         control_scale=True,
+        prefer_canvas=True,
     )
-    _add_offline_base_layers(m, use_osm)
-
-    # Regular Grid Heatmap Layer
-    if overlay_mode in ("Regular Grid Heatmap", "Both") and not df_filtered.empty:
-        grid_gj = utils.build_valuation_grid_geojson(df_filtered, median_pred_tl_m2)
-        folium.GeoJson(
-            grid_gj,
-            name="Regular Valuation Grid (TL/m² & Price Index)",
-            style_function=lambda feat: {
-                "fillColor": index_to_color(feat["properties"]["price_index"]),
-                "color": "#ffffff",
-                "weight": 0.7,
-                "fillOpacity": 0.56,
-            },
-            highlight_function=lambda _: {
-                "weight": 2.2,
-                "color": "#0f2942",
-                "fillOpacity": 0.78,
-            },
-            tooltip=folium.GeoJsonTooltip(
-                fields=[
-                    "cell_id",
-                    "mahalle_near",
-                    "pred_tl_m2",
-                    "price_index",
-                    "value_class",
-                    "parcel_count",
-                ],
-                aliases=[
-                    "Grid Cell:",
-                    "Nearest Mahalle:",
-                    "Predicted TL/m²:",
-                    "Price Index:",
-                    "Value Class:",
-                    "Parcels in Cell:",
-                ],
-                localize=True,
-            ),
-        ).add_to(m)
-
-    # Mahalle Aggregated Zones Layer
-    if overlay_mode in ("Mahalle Valuation Zones", "Both") and not df_filtered.empty:
-        _, mah_gj = utils.build_mahalle_summary_and_geojson(
-            df_filtered, median_pred_tl_m2
+    if not use_osm:
+        m.get_root().header.add_child(
+            folium.Element(
+                "<style>.leaflet-container { background: #e8eef3 !important; }</style>"
+            )
         )
-        folium.GeoJson(
-            mah_gj,
-            name="Mahalle Valuation Zones",
-            style_function=lambda feat: {
-                "fillColor": index_to_color(feat["properties"]["price_index"]),
-                "color": "#1e293b",
-                "weight": 1.6,
-                "fillOpacity": 0.44 if overlay_mode == "Mahalle Valuation Zones" else 0.25,
-            },
-            highlight_function=lambda _: {
-                "weight": 2.6,
-                "color": "#0f2942",
-                "fillOpacity": 0.68,
-            },
-            tooltip=folium.GeoJsonTooltip(
-                fields=[
-                    "mahalle",
-                    "parcel_count",
-                    "median_pred_tl_m2",
-                    "price_index",
-                    "value_class",
-                ],
-                aliases=[
-                    "Mahalle:",
-                    "Listings:",
-                    "Median Pred. TL/m²:",
-                    "Price Index:",
-                    "Class:",
-                ],
-                localize=True,
-            ),
+
+    ov = state["overlays"]
+
+    # 1. Sentinel-2 RGB offline satellite basemap
+    s2_uri, _ = get_overlay_uri(ov["s2"]["url"], prefer_jpeg=True)
+    if s2_uri:
+        folium.raster_layers.ImageOverlay(
+            name="Sentinel-2 RGB 2026-10-22 (offline basemap)",
+            image=s2_uri,
+            bounds=ov["s2"]["bounds"],
+            opacity=1.0,
+            interactive=False,
+            cross_origin=False,
+            zindex=1,
+            show=show_s2,
         ).add_to(m)
 
-    # Mahalle reference labels (especially crisp in offline mode)
-    labels_group = folium.FeatureGroup(name="Mahalle Labels", show=True)
-    for m_info in utils.SAFRANBOLU_MAHALLES:
-        folium.Marker(
-            location=[m_info["lat"], m_info["lon"]],
-            icon=folium.DivIcon(
-                html=(
-                    f'<div style="font-size:10px;font-weight:700;color:#0f2942;'
-                    f'text-shadow:1px 1px 2px #ffffff,-1px -1px 2px #ffffff;'
-                    f'white-space:nowrap;pointer-events:none;">{m_info["name"]}</div>'
-                )
-            ),
-        ).add_to(labels_group)
-    labels_group.add_to(m)
-
-    # Parcel Points Layer
-    points_group = folium.FeatureGroup(name="Land Parcel Listings", show=True)
-    for row in df_filtered.itertuples():
-        is_selected = selected_parcel_id is not None and row.parcel_id == selected_parcel_id
-        color = index_to_color(float(row.price_index))
-        popup_html = (
-            f"<div style='font-family:Segoe UI,Arial,sans-serif;font-size:12px;min-width:210px;'>"
-            f"<strong style='color:#0f2942;'>{row.parcel_id} — {row.mahalle}</strong><br/>"
-            f"<b>Zoning:</b> {row.imar_durumu} | <b>Area:</b> {row.m2:,.0f} m²<br/>"
-            f"<b>Emsal:</b> {row.kaks_emsal:.2f} | <b>Gabari:</b> {row.gabari:.1f} m<br/>"
-            f"<b>Asking:</b> {row.tl_m2:,.0f} TL/m² ({row.fiyat_tl:,.0f} TL)<br/>"
-            f"<b>Predicted:</b> {row.pred_tl_m2:,.0f} TL/m² ({row.pred_total_tl:,.0f} TL)<br/>"
-            f"<b>Price Index:</b> {row.price_index:.1f} ({row.value_class})<br/>"
-            f"<b>Fair-Price Check:</b> <b>{row.fair_price_status}</b> ({row.price_diff_pct:+.1f}%)"
-            f"</div>"
-        )
-        folium.CircleMarker(
-            location=[float(row.latitude), float(row.longitude)],
-            radius=9 if is_selected else 5.5,
-            color="#1b3644" if is_selected else "#334e5c",
-            weight=2.8 if is_selected else 1.0,
-            fill=True,
-            fill_color="#c49a6c" if is_selected else color,
-            fill_opacity=0.95 if is_selected else 0.88,
-            tooltip=(
-                f"{row.parcel_id} | {row.mahalle} ({row.imar_durumu}) | "
-                f"Pred: {row.pred_tl_m2:,.0f} TL/m² | Index: {row.price_index:.1f}"
-            ),
-            popup=folium.Popup(popup_html, max_width=290),
-        ).add_to(points_group)
-    points_group.add_to(m)
-
-    # Clicked coordinate marker
-    if clicked_coord is not None:
-        folium.Marker(
-            location=[clicked_coord[0], clicked_coord[1]],
-            tooltip=f"Inspected Point ({clicked_coord[0]:.5f}, {clicked_coord[1]:.5f})",
-            icon=_folium_calm_pin(color="#356070"),
+    # 2. 30 m Predicted Land Value (TL/m²)
+    val_uri, _ = get_overlay_uri(ov["value"]["url"], prefer_jpeg=False)
+    if val_uri:
+        folium.raster_layers.ImageOverlay(
+            name="Predicted land value (TL/m², 30 m)",
+            image=val_uri,
+            bounds=ov["value"]["bounds"],
+            opacity=0.76,
+            interactive=False,
+            cross_origin=False,
+            zindex=2,
+            show=show_value,
         ).add_to(m)
 
-    folium.LayerControl(collapsed=True).add_to(m)
-    _add_price_index_legend(m, median_pred_tl_m2)
+    # 3. 30 m Land Price Index (median = 100)
+    idx_uri, _ = get_overlay_uri(ov["index"]["url"], prefer_jpeg=False)
+    if idx_uri:
+        folium.raster_layers.ImageOverlay(
+            name="Land price index (median = 100, 30 m)",
+            image=idx_uri,
+            bounds=ov["index"]["bounds"],
+            opacity=0.76,
+            interactive=False,
+            cross_origin=False,
+            zindex=3,
+            show=show_index,
+        ).add_to(m)
+
+    # 4. Safranbolu District Boundary
+    folium.GeoJson(
+        state["boundary"],
+        name="Safranbolu District Boundary",
+        style_function=lambda _: {
+            "color": "#111827",
+            "weight": 2.0,
+            "fillOpacity": 0.0,
+        },
+        tooltip="Safranbolu District Study Area",
+    ).add_to(m)
+
+    if add_legend:
+        _add_coworker_legend(m, ov)
     return m
 
 
+def _listing_popup_html(row: Any) -> str:
+    cls = str(row.value_class)
+    col = CLASS_COLORS.get(cls, "#94a3b8")
+    mah = row.mahalle_koy if pd.notna(row.mahalle_koy) else "—"
+    dt_str = row.ilan_tarihi if pd.notna(row.ilan_tarihi) else "—"
+    return (
+        f"<div style='font-family:Segoe UI,Arial,sans-serif;font-size:12px;min-width:225px;line-height:1.45;'>"
+        f"<strong style='color:#12324a;'>Listing {row.ilan_no}</strong> · {mah}<br/>"
+        f"<b>İmar:</b> {row.imar} · <b>Area:</b> {row.area_m2:,.0f} m²<br/>"
+        f"<b>Asking:</b> {row.fiyat_tl:,.0f} TL ({row.unit_tl_m2:,.0f} TL/m²)<br/>"
+        f"<b>Predicted (Spatial CV):</b> {row.pred_cv_tl_m2:,.0f} TL/m²<br/>"
+        f"<b>Predicted (Final Model):</b> {row.pred_tl_m2:,.0f} TL/m² · Index <b>{row.price_index:.1f}</b><br/>"
+        f"<b>Asking ÷ Predicted:</b> {row.ratio:.2f} "
+        f"<span style='display:inline-block;padding:1px 7px;border-radius:10px;background:{col};color:#fff;font-weight:700;font-size:11px;'>{cls}</span><br/>"
+        f"<span style='color:#64748b;font-size:11px;'>Date: {dt_str}</span>"
+        f"</div>"
+    )
+
+
 # ---------------------------------------------------------------------------
-# PAGE 1: Interactive Valuation Map & Price Index
+# PAGE 1: Interactive Valuation Map & Price Index (Explore + Filter)
 # ---------------------------------------------------------------------------
 def page_valuation_map(state: Dict[str, Any], use_osm: bool) -> None:
-    st.subheader(":material/map: Interactive Valuation Map & Land Price Index")
-    df = state["df"]
-    median_tl_m2 = state["median_pred_tl_m2"]
+    st.subheader(":material/map: Interactive Valuation Map & 30 m Land Price Index")
+    df = get_listings_df()
+    ov = state["overlays"]
 
-    # Filter bar
-    f1, f2, f3, f4 = st.columns([1.3, 1.4, 1.3, 1.2])
-    with f1:
+    # Layer & Filter Controls
+    c1, c2, c3, c4 = st.columns([1.4, 1.1, 1.1, 1.3])
+    with c1:
         imar_sel = st.multiselect(
-            "Zoning (imar_durumu)",
-            options=utils.ALLOWED_IMAR,
-            default=utils.ALLOWED_IMAR,
+            "Filter by İmar Durumu",
+            options=core.IMAR_CLASSES,
+            default=core.IMAR_CLASSES,
         )
-    with f2:
-        vclass_sel = st.multiselect(
-            "Value Class (Price Index)",
-            options=VALUE_CLASS_ORDER,
-            default=VALUE_CLASS_ORDER,
+    with c2:
+        cls_sel = st.multiselect(
+            "Value Class (±15% Band)",
+            options=["underpriced", "fair", "overpriced"],
+            default=["underpriced", "fair", "overpriced"],
         )
-    with f3:
-        mah_options = sorted(df["mahalle"].unique().tolist())
-        mah_sel = st.multiselect(
-            "Mahalle (Optional Filter)",
-            options=mah_options,
-            default=[],
-            placeholder="All Safranbolu Mahalles",
+    with c3:
+        color_mode = st.selectbox(
+            "Color Listings By",
+            options=["Value Class", "Asking TL/m²", "Predicted TL/m²"],
+            index=0,
         )
-    with f4:
-        overlay_mode = st.selectbox(
-            "Heatmap Overlay Layer",
-            options=["Regular Grid Heatmap", "Mahalle Valuation Zones", "Both"],
+    with c4:
+        raster_choice = st.selectbox(
+            "Active 30 m Raster Overlay",
+            options=[
+                "Land Price Index (Median = 100)",
+                "Predicted Land Value (TL/m²)",
+                "Sentinel-2 RGB Only",
+            ],
             index=0,
         )
 
-    filtered = df[
-        df["imar_durumu"].isin(imar_sel) & df["value_class"].isin(vclass_sel)
-    ].copy()
-    if mah_sel:
-        filtered = filtered[filtered["mahalle"].isin(mah_sel)]
+    filtered = df[df["imar"].isin(imar_sel) & df["value_class"].isin(cls_sel)].copy()
 
-    # Summary KPIs
+    # Summary Metrics
     k1, k2, k3, k4 = st.columns(4)
-    k1.metric("Displayed Parcels", f"{len(filtered):,} / {len(df):,}")
-    k2.metric(
-        "Study-Area Median (Index = 100)",
-        fmt_tl_m2(median_tl_m2),
-    )
+    k1.metric("Displayed Listings", f"{len(filtered):,} / {len(df):,}")
+    k2.metric("Study-Area Median (Index = 100)", fmt_tl_m2(ov["median_tl_m2"]))
     k3.metric(
-        "Filtered Avg Predicted",
-        fmt_tl_m2(float(filtered["pred_tl_m2"].mean())) if not filtered.empty else "—",
+        "Median Asking (Filtered)",
+        fmt_tl_m2(float(filtered["unit_tl_m2"].median())) if not filtered.empty else "—",
     )
     k4.metric(
-        "Filtered Avg Price Index",
-        f"{filtered['price_index'].mean():.1f}" if not filtered.empty else "—",
+        "Underpriced / Fair / Overpriced",
+        f"{int((filtered['value_class'] == 'underpriced').sum())} / "
+        f"{int((filtered['value_class'] == 'fair').sum())} / "
+        f"{int((filtered['value_class'] == 'overpriced').sum())}",
     )
 
-    if filtered.empty:
-        st.warning("No parcels match the selected filters. Adjust your filters above.")
-        return
+    map_col, panel_col = st.columns([2.25, 1.05], gap="medium")
 
-    map_col, inspect_col = st.columns([2.25, 1.05], gap="medium")
-
-    with inspect_col:
-        st.markdown("#### :material/search: Point & Parcel Inspector")
-        parcel_choices = ["(Click map or select parcel...)"] + [
-            f"{r.parcel_id} — {r.mahalle} ({r.imar_durumu}, {r.m2:,.0f} m²)"
+    with panel_col:
+        st.markdown("#### :material/search: Point & Listing Inspector")
+        listing_opts = ["(Click map or pick a listing...)"] + [
+            f"{r.ilan_no} — {r.mahalle_koy if pd.notna(r.mahalle_koy) else 'Safranbolu'} ({r.imar}, {r.area_m2:,.0f} m²)"
             for r in filtered.itertuples()
         ]
-        chosen_label = st.selectbox("Select Listing to Inspect", parcel_choices)
-        selected_pid = (
-            chosen_label.split(" — ")[0]
-            if chosen_label != parcel_choices[0]
-            else None
-        )
+        chosen_lbl = st.selectbox("Inspect Existing Listing", listing_opts)
+        selected_id = chosen_lbl.split(" — ")[0] if chosen_lbl != listing_opts[0] else None
 
-        # Custom click-prediction assumptions when user clicks open space on the map
-        with st.expander("Assumptions for Clicked Map Point", expanded=False):
-            click_imar = st.selectbox("Assumed Zoning", utils.ALLOWED_IMAR, index=0)
-            click_m2 = st.number_input("Assumed Area (m²)", 100, 20000, 600, step=50)
-            click_kaks = st.slider("Assumed KAKS / Emsal", 0.05, 3.0, 1.2, step=0.05)
-            click_gabari = st.slider("Assumed Gabari (m)", 0.0, 24.5, 12.5, step=0.5)
+        with st.expander("Parcel Settings for Map Click Prediction", expanded=False, icon=":material/tune:"):
+            ex_imar = st.selectbox(
+                "İmar Durumu",
+                options=core.IMAR_CLASSES,
+                index=core.IMAR_CLASSES.index("Arsa") if "Arsa" in core.IMAR_CLASSES else 0,
+                key="ex_imar",
+            )
+            ex_area = st.number_input("Area (m²)", min_value=50.0, max_value=100000.0, value=1000.0, step=100.0, key="ex_area")
+            ex_emsal = st.number_input("Emsal (KAKS)", min_value=0.0, max_value=5.0, value=0.0, step=0.05, key="ex_emsal")
+            ex_gabari = st.number_input("Gabari (m)", min_value=0.0, max_value=50.0, value=0.0, step=0.5, key="ex_gabari")
+            ex_hisseli = st.selectbox("Hisseli Tapu?", options=[0, 1], format_func=lambda x: "No (Müstakil)" if x == 0 else "Yes (Hisseli)", key="ex_hisseli")
 
-    clicked_coord: Optional[Tuple[float, float]] = st.session_state.get(
-        "map_last_clicked_coord"
-    )
+    clicked_coord: Optional[Tuple[float, float]] = st.session_state.get("explore_clicked_coord")
 
     with map_col:
-        fmap = create_valuation_map(
-            df_filtered=filtered,
-            df_all=df,
-            median_pred_tl_m2=median_tl_m2,
+        m = build_base_leaflet_map(
+            state=state,
             use_osm=use_osm,
-            overlay_mode=overlay_mode,
-            selected_parcel_id=selected_pid,
-            clicked_coord=clicked_coord,
-        )
-        map_out = st_folium(
-            fmap,
-            height=540,
-            use_container_width=True,
-            returned_objects=["last_clicked", "last_object_clicked"],
-            key="main_valuation_map",
+            show_s2=True,
+            show_index=(raster_choice == "Land Price Index (Median = 100)"),
+            show_value=(raster_choice == "Predicted Land Value (TL/m²)"),
+            center=(41.295, 32.775),
+            zoom=11,
+            add_legend=True,
         )
 
-    # Interpret click events
+        # Add real listing markers
+        pts_group = folium.FeatureGroup(name="Real Listings (299 parcels)", show=True)
+        for row in filtered.itertuples():
+            is_sel = selected_id is not None and str(row.ilan_no) == str(selected_id)
+            if color_mode == "Asking TL/m²":
+                fill_col = color_ramp_log(float(row.unit_tl_m2))
+            elif color_mode == "Predicted TL/m²":
+                fill_col = color_ramp_log(float(row.pred_tl_m2))
+            else:
+                fill_col = CLASS_COLORS.get(str(row.value_class), "#94a3b8")
+
+            folium.CircleMarker(
+                location=[float(row.latitude), float(row.longitude)],
+                radius=9.5 if is_sel else 5.5,
+                color="#12324a" if is_sel else "#222222",
+                weight=2.8 if is_sel else 1.0,
+                fill=True,
+                fill_color="#ffd27a" if is_sel else fill_col,
+                fill_opacity=0.95 if is_sel else 0.90,
+                tooltip=(
+                    f"{row.ilan_no} | {row.mahalle_koy} ({row.imar}) | "
+                    f"Ask: {row.unit_tl_m2:,.0f} | Pred(CV): {row.pred_cv_tl_m2:,.0f} TL/m² | {row.value_class}"
+                ),
+                popup=folium.Popup(_listing_popup_html(row), max_width=310),
+            ).add_to(pts_group)
+        pts_group.add_to(m)
+
+        if clicked_coord is not None:
+            folium.Marker(
+                location=[clicked_coord[0], clicked_coord[1]],
+                tooltip=f"Selected Point ({clicked_coord[0]:.5f}, {clicked_coord[1]:.5f})",
+                icon=_folium_calm_pin("#356070"),
+            ).add_to(m)
+
+        folium.LayerControl(collapsed=True).add_to(m)
+        map_out = st_folium(
+            m,
+            height=565,
+            use_container_width=True,
+            returned_objects=["last_clicked", "last_object_clicked"],
+            key="real_valuation_map",
+        )
+
+    # Handle click events (listing click or arbitrary map location click)
     clicked_obj = map_out.get("last_object_clicked") if map_out else None
     clicked_pt = map_out.get("last_clicked") if map_out else None
 
-    matched_parcel: Optional[pd.Series] = None
-    if selected_pid is not None:
-        sub = filtered[filtered["parcel_id"] == selected_pid]
+    matched_row: Optional[pd.Series] = None
+    if selected_id is not None:
+        sub = filtered[filtered["ilan_no"].astype(str) == str(selected_id)]
         if not sub.empty:
-            matched_parcel = sub.iloc[0]
+            matched_row = sub.iloc[0]
     elif clicked_obj and clicked_obj.get("lat") is not None:
-        # Match nearest listing within 65 meters of clicked marker
         clat, clon = float(clicked_obj["lat"]), float(clicked_obj["lng"])
-        dists = filtered.apply(
-            lambda r: utils.haversine_m(clat, clon, float(r["latitude"]), float(r["longitude"])),
-            axis=1,
-        )
-        if not dists.empty and float(dists.min()) <= 65.0:
-            matched_parcel = filtered.loc[dists.idxmin()]
+        d_deg = np.hypot(filtered["latitude"] - clat, filtered["longitude"] - clon)
+        if not d_deg.empty and float(d_deg.min()) < 0.0008:
+            matched_row = filtered.loc[d_deg.idxmin()]
 
-    with inspect_col:
-        if matched_parcel is not None:
+    with panel_col:
+        if matched_row is not None:
+            cls = str(matched_row["value_class"])
+            col = CLASS_COLORS.get(cls, "#94a3b8")
             st.markdown(
                 f"""
                 <div class="info-card">
-                    <div style="font-weight:700;font-size:1.02rem;color:#1b3644;">
-                        {_inline_svg_pin('#356070', 16)}{matched_parcel['parcel_id']} — {matched_parcel['mahalle']}
+                    <div style="font-weight:700;font-size:1.02rem;color:#12324a;">
+                        {_inline_svg_pin('#356070', 16)}Listing {matched_row['ilan_no']} — {matched_row['mahalle_koy']}
                     </div>
                     <div style="font-size:0.84rem;color:#475569;margin-bottom:8px;">
-                        {matched_parcel['imar_durumu']} | {matched_parcel['tapu_durumu']} | {matched_parcel['m2']:,.0f} m²
+                        {matched_row['imar']} · {matched_row['area_m2']:,.0f} m² · Date: {matched_row['ilan_tarihi']}
                     </div>
-                    <div><strong>Predicted Value:</strong> {fmt_tl_m2(float(matched_parcel['pred_tl_m2']))}</div>
-                    <div><strong>Predicted Total:</strong> {fmt_tl(float(matched_parcel['pred_total_tl']))}</div>
-                    <div><strong>Land Price Index:</strong> <b>{matched_parcel['price_index']:.1f}</b> ({matched_parcel['value_class']})</div>
-                    <hr style="margin:8px 0;"/>
-                    <div><strong>Asking Price:</strong> {fmt_tl_m2(float(matched_parcel['tl_m2']))} ({fmt_tl(float(matched_parcel['fiyat_tl']))})</div>
-                    <div><strong>Fair-Price Verdict:</strong> <b>{matched_parcel['fair_price_status']}</b> ({matched_parcel['price_diff_pct']:+.1f}%)</div>
-                    <hr style="margin:8px 0;"/>
-                    <div style="font-size:0.82rem;color:#334155;">
-                        <strong>Emsal:</strong> {matched_parcel['kaks_emsal']:.2f} &nbsp;|&nbsp;
-                        <strong>Gabari:</strong> {matched_parcel['gabari']:.1f} m<br/>
-                        <strong>NDVI:</strong> {matched_parcel['ndvi']:.2f} &nbsp;|&nbsp;
-                        <strong>NDBI:</strong> {matched_parcel['ndbi']:.2f} &nbsp;|&nbsp;
-                        <strong>VIIRS:</strong> {matched_parcel['viirs_ntl']:.1f}<br/>
-                        <strong>Elev:</strong> {matched_parcel['elevation_m']:.0f} m &nbsp;|&nbsp;
-                        <strong>Slope:</strong> {matched_parcel['slope_deg']:.1f}°<br/>
-                        <strong>Dist Center:</strong> {matched_parcel['dist_center_m']:,.0f} m &nbsp;|&nbsp;
-                        <strong>Park:</strong> {matched_parcel['dist_park_m']:,.0f} m<br/>
-                        <strong>Bus Stop:</strong> {matched_parcel['dist_bus_stop_m']:,.0f} m &nbsp;|&nbsp;
-                        <strong>Main Road:</strong> {matched_parcel['dist_main_road_m']:,.0f} m
+                    <div><strong>Asking Price:</strong> {fmt_tl(matched_row['fiyat_tl'])} ({fmt_tl_m2(matched_row['unit_tl_m2'])})</div>
+                    <div><strong>Predicted (Spatial CV):</strong> {fmt_tl_m2(matched_row['pred_cv_tl_m2'])}</div>
+                    <div><strong>Predicted (Final Model):</strong> {fmt_tl_m2(matched_row['pred_tl_m2'])}</div>
+                    <div><strong>Land Price Index:</strong> <b>{matched_row['price_index']:.1f}</b> (median = 100)</div>
+                    <div style="margin-top:6px;">
+                        <strong>Asking ÷ Predicted:</strong> <b>{matched_row['ratio']:.2f}x</b> &nbsp;
+                        <span class="badge-pill" style="background:{col};">{cls.upper()}</span>
                     </div>
                 </div>
                 """,
                 unsafe_allow_html=True,
             )
+            # Show full 30 m spatial features sampled at this parcel
+            try:
+                pt_info = core.predict_point(
+                    float(matched_row["latitude"]),
+                    float(matched_row["longitude"]),
+                    {
+                        "imar": str(matched_row["imar"]),
+                        "area_m2": float(matched_row["area_m2"]),
+                        "emsal": 0.0,
+                        "gabari_m": 0.0,
+                        "hisseli": 0,
+                    },
+                )
+                f = pt_info["features"]
+                feat_tbl = pd.DataFrame(
+                    [
+                        ("Safranbolu Centre", f"{f['dist_centre'] / 1000:.2f} km"),
+                        ("Karabük Centre", f"{f['dist_karabuk'] / 1000:.2f} km"),
+                        ("Main Road", f"{f['dist_main_road']:,.0f} m"),
+                        ("School / Hospital", f"{f['dist_schools']:,.0f} / {f['dist_hospitals']:,.0f} m"),
+                        ("Transit / Park", f"{f['dist_transit']:,.0f} / {f['dist_parks']:,.0f} m"),
+                        ("Elevation / Slope", f"{f['elevation']:,.0f} m / {f['slope']:.1f}°"),
+                        ("NDVI / NDBI / MNDWI", f"{f['ndvi']:.2f} / {f['ndbi']:.2f} / {f['mndwi']:.2f}"),
+                        ("Built-up Share (330 m)", f"{f['built_share_wc'] * 100:.1f} %"),
+                    ],
+                    columns=["30 m Feature", "Value"],
+                )
+                st.dataframe(feat_tbl, width="stretch", hide_index=True)
+            except Exception:
+                pass
+
         elif clicked_pt and clicked_pt.get("lat") is not None:
             clat, clon = float(clicked_pt["lat"]), float(clicked_pt["lng"])
-            st.session_state["map_last_clicked_coord"] = (clat, clon)
-            in_bounds = (
-                utils.SAFRANBOLU_BOUNDS["lat_min"] <= clat <= utils.SAFRANBOLU_BOUNDS["lat_max"]
-                and utils.SAFRANBOLU_BOUNDS["lon_min"] <= clon <= utils.SAFRANBOLU_BOUNDS["lon_max"]
-            )
-            if not in_bounds:
-                st.warning(
-                    f"Clicked location ({clat:.4f}, {clon:.4f}) is outside Safranbolu bounds."
+            st.session_state["explore_clicked_coord"] = (clat, clon)
+            try:
+                res = core.predict_point(
+                    clat,
+                    clon,
+                    {
+                        "imar": ex_imar,
+                        "area_m2": float(ex_area),
+                        "emsal": float(ex_emsal),
+                        "gabari_m": float(ex_gabari),
+                        "hisseli": int(ex_hisseli),
+                    },
                 )
-            else:
-                pred_res = utils.predict_single_location(
-                    model=state["model"],
-                    reference_df=df,
-                    median_pred_tl_m2=median_tl_m2,
-                    latitude=clat,
-                    longitude=clon,
-                    m2=float(click_m2),
-                    imar_durumu=click_imar,
-                    kaks_emsal=float(click_kaks),
-                    gabari=float(click_gabari),
-                )
-                feat = pred_res["features"]
+                f = res["features"]
                 st.markdown(
                     f"""
                     <div class="info-card">
-                        <div style="font-weight:700;font-size:1.0rem;color:#1b3644;">
-                            {_inline_svg_target('#356070', 16)}Clicked Location Valuation
+                        <div style="font-weight:700;font-size:1.0rem;color:#12324a;">
+                            {_inline_svg_target('#356070', 16)}Clicked Location Prediction
                         </div>
-                        <div style="font-size:0.82rem;color:#475569;margin-bottom:8px;">
-                            Lat {clat:.5f}, Lon {clon:.5f} • Nearest: <b>{feat['mahalle']}</b>
+                        <div style="font-size:0.81rem;color:#475569;margin-bottom:8px;">
+                            Lat {clat:.5f}, Lon {clon:.5f} · Model {res['model_version']}
                         </div>
-                        <div><strong>Predicted Unit Value:</strong> {fmt_tl_m2(pred_res['pred_tl_m2'])}</div>
-                        <div><strong>Predicted Total ({click_m2:,} m²):</strong> {fmt_tl(pred_res['pred_total_tl'])}</div>
-                        <div><strong>Land Price Index:</strong> <b>{pred_res['price_index']:.1f}</b> ({pred_res['value_class']})</div>
-                        <hr style="margin:8px 0;"/>
-                        <div style="font-size:0.81rem;color:#334155;">
-                            <strong>Zoning:</strong> {click_imar} | <strong>Emsal:</strong> {click_kaks:.2f} | <strong>Gabari:</strong> {click_gabari:.1f} m<br/>
-                            <strong>Dist Center:</strong> {feat['dist_center_m']:,.0f} m | <strong>Bus:</strong> {feat['dist_bus_stop_m']:,.0f} m<br/>
-                            <strong>Dist Park:</strong> {feat['dist_park_m']:,.0f} m | <strong>Elev:</strong> {feat['elevation_m']:.0f} m
-                        </div>
+                        <div style="font-size:1.3rem;font-weight:800;color:#12324a;">{fmt_tl_m2(res['pred_tl_m2'])}</div>
+                        <div>≈ <strong>{fmt_tl(res['pred_total_tl'])}</strong> for {ex_area:,.0f} m² ({ex_imar})</div>
+                        <div><strong>Land Price Index:</strong> <b>{res['price_index']:.1f}</b> (median = 100)</div>
                     </div>
                     """,
                     unsafe_allow_html=True,
                 )
+                feat_tbl = pd.DataFrame(
+                    [
+                        ("Safranbolu Centre", f"{f['dist_centre'] / 1000:.2f} km"),
+                        ("Karabük Centre", f"{f['dist_karabuk'] / 1000:.2f} km"),
+                        ("Main Road", f"{f['dist_main_road']:,.0f} m"),
+                        ("School / Hospital", f"{f['dist_schools']:,.0f} / {f['dist_hospitals']:,.0f} m"),
+                        ("Transit / Park", f"{f['dist_transit']:,.0f} / {f['dist_parks']:,.0f} m"),
+                        ("Elevation / Slope", f"{f['elevation']:,.0f} m / {f['slope']:.1f}°"),
+                        ("NDVI / NDBI / MNDWI", f"{f['ndvi']:.2f} / {f['ndbi']:.2f} / {f['mndwi']:.2f}"),
+                        ("Built-up Share (330 m)", f"{f['built_share_wc'] * 100:.1f} %"),
+                    ],
+                    columns=["30 m Feature", "Value"],
+                )
+                st.dataframe(feat_tbl, width="stretch", hide_index=True)
+            except ValueError as exc:
+                st.warning(str(exc), icon=":material/info:")
         else:
             st.info(
-                "Click **any point** on the map for instant local ML valuation, "
-                "click a **parcel circle marker**, or select a listing from the dropdown above."
+                "Click **anywhere inside Safranbolu** on the map for an instant 30 m LightGBM prediction, "
+                "click any **listing dot**, or pick a listing from the selector above.",
+                icon=":material/touch_app:",
             )
-
-    # Mahalle Price Index Summary Table
-    with st.expander("Mahalle Valuation & Price Index Breakdown", expanded=False, icon=":material/table_chart:"):
-        mah_summary, _ = utils.build_mahalle_summary_and_geojson(
-            filtered, median_tl_m2
-        )
-        st.dataframe(
-            mah_summary.rename(
-                columns={
-                    "mahalle": "Mahalle",
-                    "parcel_count": "Listings",
-                    "median_ask_tl_m2": "Median Ask (TL/m²)",
-                    "median_pred_tl_m2": "Median Pred (TL/m²)",
-                    "price_index": "Price Index",
-                    "value_class": "Value Class",
-                    "avg_m2": "Avg Area (m²)",
-                }
-            ),
-            width="stretch",
-            hide_index=True,
-        )
 
 
 # ---------------------------------------------------------------------------
 # PAGE 2: Fair-Price Check (For Buyers)
 # ---------------------------------------------------------------------------
-def page_fair_price_check(state: Dict[str, Any], use_osm: bool) -> None:
+def page_fair_price(state: Dict[str, Any], use_osm: bool) -> None:
     st.subheader(":material/balance: Fair-Price Check (For Buyers)")
     st.caption(
-        "Compare a parcel's asking price against the locally trained ML valuation. "
-        "Parcels within **±15%** of predicted value are classified as **Fair**; "
-        "below −15% as **Underpriced**; above +15% as **Overpriced**."
+        "Check whether an asking price is **Underpriced** (< −15%), **Fair** (within ±15%), "
+        "or **Overpriced** (> +15%) relative to the local LightGBM model."
     )
+    df = get_listings_df()
 
-    df = state["df"]
-    median_tl_m2 = state["median_pred_tl_m2"]
-
-    input_mode = st.radio(
+    mode = st.radio(
         "Evaluation Mode",
-        options=["Select Existing Listing", "Enter Custom Parcel Parameters"],
+        options=["Check an Existing Safranbolu Listing", "Enter Custom Parcel Location & Details"],
         horizontal=True,
     )
 
-    eval_result: Optional[Dict[str, Any]] = None
+    result: Optional[Dict[str, Any]] = None
+    title_str = ""
 
-    if input_mode == "Select Existing Listing":
-        listing_labels = [
-            f"{r.parcel_id} | {r.mahalle} | {r.imar_durumu} | {r.m2:,.0f} m² | Ask: {r.fiyat_tl:,.0f} TL"
+    if mode == "Check an Existing Safranbolu Listing":
+        opts = [
+            f"{r.ilan_no} | {r.mahalle_koy} | {r.imar} | {r.area_m2:,.0f} m² | Ask: {r.fiyat_tl:,.0f} TL"
             for r in df.itertuples()
         ]
-        chosen = st.selectbox("Choose a Safranbolu Parcel Listing", listing_labels)
-        pid = chosen.split(" | ")[0]
-        row = df[df["parcel_id"] == pid].iloc[0]
+        chosen = st.selectbox("Select Listing", opts)
+        lid = chosen.split(" | ")[0]
+        row = df[df["ilan_no"].astype(str) == lid].iloc[0]
 
+        # Use out-of-fold spatial CV prediction for collected listings (zero data leakage!)
+        pred_unit = float(row["pred_cv_tl_m2"])
+        pred_total = round(pred_unit * float(row["area_m2"]))
         asking_total = float(row["fiyat_tl"])
-        asking_unit = float(row["tl_m2"])
-        pred_unit = float(row["pred_tl_m2"])
-        pred_total = float(row["pred_total_tl"])
-        diff_pct = float(row["price_diff_pct"])
-        status = str(row["fair_price_status"])
-
-        eval_result = {
-            "title": f"{row['parcel_id']} — {row['mahalle']} ({row['imar_durumu']})",
+        asking_unit = float(row["unit_tl_m2"])
+        ratio = float(row["ratio"])
+        vcls = str(row["value_class"])
+        title_str = f"Listing {row['ilan_no']} — {row['mahalle_koy']} ({row['imar']})"
+        result = {
             "lat": float(row["latitude"]),
             "lon": float(row["longitude"]),
-            "m2": float(row["m2"]),
-            "imar": str(row["imar_durumu"]),
-            "kaks": float(row["kaks_emsal"]),
-            "gabari": float(row["gabari"]),
-            "tapu": str(row["tapu_durumu"]),
-            "asking_unit": asking_unit,
-            "asking_total": asking_total,
-            "pred_unit": pred_unit,
-            "pred_total": pred_total,
+            "area_m2": float(row["area_m2"]),
+            "asking_total_tl": asking_total,
+            "asking_tl_m2": asking_unit,
+            "pred_total_tl": pred_total,
+            "pred_tl_m2": pred_unit,
+            "fair_range_tl": [round(pred_total * 0.85), round(pred_total * 1.15)],
+            "ratio": ratio,
+            "value_class": vcls,
             "price_index": float(row["price_index"]),
-            "diff_pct": diff_pct,
-            "status": status,
+            "note": "Evaluated with out-of-fold Spatial Block CV prediction.",
         }
     else:
         c1, c2 = st.columns(2)
         with c1:
-            mah_names = [m["name"] for m in utils.SAFRANBOLU_MAHALLES]
-            sel_mah = st.selectbox("Mahalle (Sets Default Center Coordinates)", mah_names)
-            m_ref = next(m for m in utils.SAFRANBOLU_MAHALLES if m["name"] == sel_mah)
-            lat = st.number_input(
-                "Latitude (Safranbolu: 41.15–41.45)",
-                min_value=utils.SAFRANBOLU_BOUNDS["lat_min"],
-                max_value=utils.SAFRANBOLU_BOUNDS["lat_max"],
-                value=float(m_ref["lat"]),
-                format="%.6f",
-                step=0.001,
-                key=f"fp_lat_{sel_mah}",
-            )
-            lon = st.number_input(
-                "Longitude (Safranbolu: 32.50–32.95)",
-                min_value=utils.SAFRANBOLU_BOUNDS["lon_min"],
-                max_value=utils.SAFRANBOLU_BOUNDS["lon_max"],
-                value=float(m_ref["lon"]),
-                format="%.6f",
-                step=0.001,
-                key=f"fp_lon_{sel_mah}",
-            )
-            imar = st.selectbox("Zoning (imar_durumu)", utils.ALLOWED_IMAR, index=0)
-            tapu = st.selectbox("Title Deed (tapu_durumu)", utils.ALLOWED_TAPU, index=0)
-
+            lat = st.number_input("Latitude (WGS84)", value=41.25080, min_value=41.05, max_value=41.60, format="%.5f", step=0.002)
+            lon = st.number_input("Longitude (WGS84)", value=32.69300, min_value=32.45, max_value=33.10, format="%.5f", step=0.002)
+            imar = st.selectbox("İmar Durumu", options=core.IMAR_CLASSES, index=core.IMAR_CLASSES.index("Arsa") if "Arsa" in core.IMAR_CLASSES else 0)
+            hisseli = st.selectbox("Hisseli Tapu?", options=[0, 1], format_func=lambda x: "No (Müstakil)" if x == 0 else "Yes (Hisseli)")
         with c2:
-            m2 = st.number_input("Parcel Area (m²)", min_value=50.0, max_value=100000.0, value=600.0, step=25.0)
-            kaks = st.slider("FAR / Emsal (kaks_emsal)", 0.05, 3.0, 1.2, step=0.05)
-            gabari = st.slider("Max Height (gabari, m)", 0.0, 24.5, 12.5, step=0.5)
-            asking_total = st.number_input(
-                "Asking Total Price (TL)",
-                min_value=50000.0,
-                max_value=500_000_000.0,
-                value=7_200_000.0,
-                step=100_000.0,
+            area_m2 = st.number_input("Area (m²)", min_value=50.0, max_value=200000.0, value=1000.0, step=50.0)
+            asking_total = st.number_input("Asking Total Price (TL)", min_value=50000.0, max_value=500_000_000.0, value=1_500_000.0, step=100_000.0)
+            emsal = st.number_input("Emsal (KAKS)", min_value=0.0, max_value=5.0, value=0.0, step=0.05)
+            gabari = st.number_input("Gabari (m)", min_value=0.0, max_value=50.0, value=0.0, step=0.5)
+
+        try:
+            r = core.fair_price(
+                lat,
+                lon,
+                {"imar": imar, "area_m2": float(area_m2), "emsal": float(emsal), "gabari_m": float(gabari), "hisseli": int(hisseli)},
+                float(asking_total),
             )
+            title_str = f"Custom Parcel ({imar}, {area_m2:,.0f} m²)"
+            result = {
+                "lat": lat,
+                "lon": lon,
+                "area_m2": float(area_m2),
+                "asking_total_tl": float(r["asking_total_tl"]),
+                "asking_tl_m2": float(r["asking_tl_m2"]),
+                "pred_total_tl": float(r["pred_total_tl"]),
+                "pred_tl_m2": float(r["pred_tl_m2"]),
+                "fair_range_tl": r["fair_range_tl"],
+                "ratio": float(r["ratio"]),
+                "value_class": str(r["value_class"]),
+                "price_index": float(r["price_index"]),
+                "note": f"Predicted locally from 30 m feature layers (Model {r['model_version']}).",
+            }
+        except ValueError as exc:
+            st.error(str(exc), icon=":material/error:")
+            return
 
-        pred = utils.predict_single_location(
-            model=state["model"],
-            reference_df=df,
-            median_pred_tl_m2=median_tl_m2,
-            latitude=lat,
-            longitude=lon,
-            m2=m2,
-            imar_durumu=imar,
-            kaks_emsal=kaks,
-            gabari=gabari,
-            tapu_durumu=tapu,
-            mahalle=sel_mah,
-        )
-        asking_unit = round(asking_total / m2, 2)
-        pred_unit = pred["pred_tl_m2"]
-        pred_total = pred["pred_total_tl"]
-        diff_pct = round(((asking_unit - pred_unit) / max(pred_unit, 1.0)) * 100.0, 1)
-        status = utils.classify_fair_price(diff_pct, tolerance=15.0)
-
-        eval_result = {
-            "title": f"Custom Parcel — {sel_mah} ({imar})",
-            "lat": lat,
-            "lon": lon,
-            "m2": m2,
-            "imar": imar,
-            "kaks": kaks,
-            "gabari": gabari,
-            "tapu": tapu,
-            "asking_unit": asking_unit,
-            "asking_total": asking_total,
-            "pred_unit": pred_unit,
-            "pred_total": pred_total,
-            "price_index": pred["price_index"],
-            "diff_pct": diff_pct,
-            "status": status,
-        }
-
-    if eval_result is None:
+    if result is None:
         return
 
     st.divider()
-    verdict_cls = {
-        "Underpriced": "verdict-under",
-        "Fair": "verdict-fair",
-        "Overpriced": "verdict-over",
-    }[eval_result["status"]]
-    verdict_icon = {
-        "Underpriced": f"{_inline_svg_badge('#3c7568', 18)}UNDERPRICED (Potential Bargain)",
-        "Fair": f"{_inline_svg_badge('#356070', 18)}FAIR PRICE (Within ±15% Market Band)",
-        "Overpriced": f"{_inline_svg_badge('#965757', 18)}OVERPRICED (Above Market Estimate)",
-    }[eval_result["status"]]
-
-    fair_low = eval_result["pred_unit"] * 0.85
-    fair_high = eval_result["pred_unit"] * 1.15
-    delta_total = eval_result["asking_total"] - eval_result["pred_total"]
+    vcls = result["value_class"]
+    pct = (result["ratio"] - 1.0) * 100.0
+    verdict_css = {"underpriced": "verdict-under", "fair": "verdict-fair", "overpriced": "verdict-over"}.get(vcls, "verdict-fair")
+    direction = "above" if pct >= 0 else "below"
 
     st.markdown(
         f"""
-        <div class="{verdict_cls}">
-            <div style="font-size:1.25rem;font-weight:800;">{verdict_icon}</div>
-            <div style="margin-top:4px;font-size:0.95rem;">
-                <strong>{eval_result['title']}</strong> — Asking price is
-                <strong>{eval_result['diff_pct']:+.1f}%</strong> compared to the ML-predicted value
-                ({fmt_tl(delta_total)} difference on {eval_result['m2']:,.0f} m²).
+        <div class="{verdict_css}">
+            <div style="font-size:1.22rem;font-weight:800;">{vcls.upper()} — {abs(pct):.1f}% {direction} model estimate</div>
+            <div style="margin-top:4px;font-size:0.94rem;">
+                <strong>{title_str}</strong> · Fair Valuation Range (±15%):
+                <strong>{fmt_tl(result['fair_range_tl'][0])} – {fmt_tl(result['fair_range_tl'][1])}</strong>
             </div>
-            <div style="margin-top:4px;font-size:0.86rem;opacity:0.9;">
-                Fair Valuation Band (±15%): <strong>{fmt_tl_m2(fair_low)} – {fmt_tl_m2(fair_high)}</strong>
-                &nbsp;|&nbsp; Land Price Index: <strong>{eval_result['price_index']:.1f}</strong>
+            <div style="margin-top:3px;font-size:0.83rem;opacity:0.88;">
+                Land Price Index: <strong>{result['price_index']:.1f}</strong> &nbsp;|&nbsp; {result['note']}
             </div>
         </div>
         """,
         unsafe_allow_html=True,
     )
 
-    m1, m2_col, m3, m4 = st.columns(4)
-    m1.metric("Asking Unit Price", fmt_tl_m2(eval_result["asking_unit"]))
-    m2_col.metric("ML Predicted Unit Price", fmt_tl_m2(eval_result["pred_unit"]))
-    m3.metric(
-        "Difference (%)",
-        f"{eval_result['diff_pct']:+.1f}%",
-        delta=eval_result["status"],
-        delta_color="off",
-    )
-    m4.metric("Asking vs Predicted Total", fmt_tl(eval_result["asking_total"]), delta=f"{delta_total:+,.0f} TL")
+    m1, m2_c, m3, m4 = st.columns(4)
+    m1.metric("Asking Unit Price", fmt_tl_m2(result["asking_tl_m2"]))
+    m2_c.metric("Predicted Unit Price", fmt_tl_m2(result["pred_tl_m2"]))
+    m3.metric("Asking ÷ Predicted", f"{result['ratio']:.2f}x", delta=f"{pct:+.1f}%", delta_color="off")
+    m4.metric("Asking Total Price", fmt_tl(result["asking_total_tl"]), delta=f"Pred: {fmt_tl(result['pred_total_tl'])}", delta_color="off")
 
-    # Visual comparison bar chart + Mini Location Map
-    chart_col, mini_map_col = st.columns([1.2, 1.0], gap="medium")
+    chart_col, mini_col = st.columns([1.15, 1.0], gap="medium")
     with chart_col:
         comp_df = pd.DataFrame(
             [
-                {"Category": "Fair Band Low (-15%)", "TL/m²": fair_low, "Color": "#9fb3c2"},
-                {"Category": "ML Predicted Value", "TL/m²": eval_result["pred_unit"], "Color": "#356070"},
-                {"Category": "Fair Band High (+15%)", "TL/m²": fair_high, "Color": "#9fb3c2"},
-                {
-                    "Category": "Asking Price",
-                    "TL/m²": eval_result["asking_unit"],
-                    "Color": "#3c7568"
-                    if eval_result["status"] == "Underpriced"
-                    else ("#965757" if eval_result["status"] == "Overpriced" else "#4a738a"),
-                },
+                {"Category": "Fair Band Low (-15%)", "TL/m²": result["pred_tl_m2"] * 0.85, "Color": "#9fb3c2"},
+                {"Category": "Model Predicted", "TL/m²": result["pred_tl_m2"], "Color": "#356070"},
+                {"Category": "Fair Band High (+15%)", "TL/m²": result["pred_tl_m2"] * 1.15, "Color": "#9fb3c2"},
+                {"Category": "Asking Price", "TL/m²": result["asking_tl_m2"], "Color": CLASS_COLORS.get(vcls, "#4575b4")},
             ]
         )
         bar = (
@@ -1059,192 +952,113 @@ def page_fair_price_check(state: Dict[str, Any], use_osm: bool) -> None:
                 color=alt.Color("Color:N", scale=None, legend=None),
                 tooltip=["Category", alt.Tooltip("TL/m²:Q", format=",.0f")],
             )
-            .properties(height=250, title="Asking Price vs. Predicted Fair Valuation Band (±15%)")
+            .properties(height=270, title="Asking Price vs. ±15% Fair Valuation Band")
         )
         st.altair_chart(bar, width="stretch")
 
-    with mini_map_col:
-        mini = folium.Map(
-            location=[eval_result["lat"], eval_result["lon"]],
-            zoom_start=14,
-            tiles="OpenStreetMap" if use_osm else None,
-            control_scale=True,
-        )
-        _add_offline_base_layers(mini, use_osm)
-        pin_color = (
-            "#3c7568"
-            if eval_result["status"] == "Underpriced"
-            else ("#965757" if eval_result["status"] == "Overpriced" else "#356070")
+    with mini_col:
+        mini = build_base_leaflet_map(
+            state=state,
+            use_osm=use_osm,
+            show_s2=True,
+            show_index=True,
+            show_value=False,
+            center=(result["lat"], result["lon"]),
+            zoom=13,
+            add_legend=False,
         )
         folium.Marker(
-            location=[eval_result["lat"], eval_result["lon"]],
-            tooltip=f"{eval_result['title']} | {eval_result['status']} ({eval_result['diff_pct']:+.1f}%)",
-            icon=_folium_calm_pin(color=pin_color),
+            location=[result["lat"], result["lon"]],
+            tooltip=f"{title_str} | {vcls.upper()} ({pct:+.1f}%)",
+            icon=_folium_calm_pin(CLASS_COLORS.get(vcls, "#356070")),
         ).add_to(mini)
-        st_folium(mini, height=250, use_container_width=True, returned_objects=[], key="fair_price_mini_map")
+        st_folium(mini, height=270, use_container_width=True, returned_objects=[], key="fp_real_mini_map")
 
 
 # ---------------------------------------------------------------------------
 # PAGE 3: Search & Best-Value Listings
 # ---------------------------------------------------------------------------
-def page_best_value_search(state: Dict[str, Any], use_osm: bool) -> None:
+def page_search_best_value(state: Dict[str, Any], use_osm: bool) -> None:
     st.subheader(":material/workspace_premium: Search & Best-Value Listings")
     st.caption(
-        "Filter listings by budget, area, and zoning. Results are ranked by the lowest "
-        "**Asking-to-Predicted Ratio** (best value relative to ML fair value)."
+        "Filter the 299 real Safranbolu listings by budget, area, and zoning. "
+        "Results are ranked by lowest **Asking ÷ Predicted Ratio** (best value first)."
+    )
+    df = get_listings_df()
+    max_p = float(df["fiyat_tl"].max())
+    max_a = float(df["area_m2"].max())
+
+    c1, c2, c3, c4 = st.columns([1.1, 1.1, 1.3, 0.8])
+    with c1:
+        b_min = st.number_input("Min Budget (TL)", min_value=0.0, max_value=max_p, value=0.0, step=250_000.0)
+        b_max = st.number_input("Max Budget (TL)", min_value=100_000.0, max_value=max(max_p * 1.2, 50_000_000.0), value=min(5_000_000.0, max_p), step=250_000.0)
+    with c2:
+        a_min = st.number_input("Min Area (m²)", min_value=0.0, max_value=max_a, value=0.0, step=100.0)
+        a_max = st.number_input("Max Area (m²)", min_value=100.0, max_value=max(max_a * 1.2, 100_000.0), value=min(10_000.0, max_a), step=250.0)
+    with c3:
+        imar_sel = st.multiselect("İmar Durumu", options=core.IMAR_CLASSES, default=core.IMAR_CLASSES, key="srch_imar")
+    with c4:
+        top_n = st.slider("Top Deals", 3, 25, 15)
+
+    res = core.search(
+        budget_max=b_max if b_max > 0 else None,
+        budget_min=b_min if b_min > 0 else None,
+        area_min=a_min if a_min > 0 else None,
+        area_max=a_max if a_max > 0 else None,
+        imar=imar_sel if imar_sel else None,
+        top=top_n,
     )
 
-    df = state["df"]
-    median_tl_m2 = state["median_pred_tl_m2"]
-
-    max_price_data = float(df["fiyat_tl"].max())
-    min_m2_data = float(df["m2"].min())
-    max_m2_data = float(df["m2"].max())
-
-    c1, c2, c3, c4 = st.columns([1.2, 1.4, 1.2, 0.9])
-    with c1:
-        budget_max = max(max_price_data * 1.2, 50_000_000.0)
-        budget_default = float(np.clip(min(12_000_000.0, max_price_data), 250_000.0, budget_max))
-        max_budget = st.number_input(
-            "Max Budget (TL)",
-            min_value=250_000.0,
-            max_value=budget_max,
-            value=budget_default,
-            step=500_000.0,
-        )
-    with c2:
-        min_area_int = int(math.floor(min_m2_data))
-        max_area_int = max(min_area_int + 100, int(math.ceil(max_m2_data)))
-        default_hi_area = min(max(5000, min_area_int + 100), max_area_int)
-        area_range = st.slider(
-            "Area Range (m²)",
-            min_value=min_area_int,
-            max_value=max_area_int,
-            value=(min_area_int, default_hi_area),
-            step=50,
-        )
-    with c3:
-        imar_filter = st.multiselect(
-            "Zoning (imar_durumu)",
-            options=utils.ALLOWED_IMAR,
-            default=utils.ALLOWED_IMAR,
-            key="bv_imar",
-        )
-    with c4:
-        top_n = st.slider("Highlight Top Deals", 3, 20, 10)
-
-    matches = df[
-        (df["fiyat_tl"] <= max_budget)
-        & (df["m2"] >= area_range[0])
-        & (df["m2"] <= area_range[1])
-        & (df["imar_durumu"].isin(imar_filter))
-    ].copy()
-
-    if matches.empty:
-        st.warning("No listings match your current budget, area, and zoning filters.")
+    if res["count"] == 0:
+        st.warning("No listings match your current filters.", icon=":material/info:")
         return
 
-    matches = matches.sort_values("ask_to_pred_ratio", ascending=True).reset_index(drop=True)
-    matches.insert(0, "rank", np.arange(1, len(matches) + 1))
-    top_deals = matches.head(top_n)
+    top_df = pd.DataFrame(res["results"])
+    top_df.insert(0, "rank", np.arange(1, len(top_df) + 1))
 
-    k1, k2, k3, k4 = st.columns(4)
-    k1.metric("Matching Listings", f"{len(matches):,}")
-    k2.metric(
-        "Best Deal Ratio",
-        f"{top_deals.iloc[0]['ask_to_pred_ratio']:.2f}x",
-        delta=f"{top_deals.iloc[0]['price_diff_pct']:+.1f}%",
-        delta_color="inverse",
-    )
-    k3.metric(
-        "Underpriced Deals Found",
-        f"{int((matches['fair_price_status'] == 'Underpriced').sum()):,}",
-    )
-    k4.metric(
-        "Top Deal Parcel",
-        f"{top_deals.iloc[0]['parcel_id']} ({top_deals.iloc[0]['mahalle']})",
-    )
+    k1, k2, k3 = st.columns(3)
+    k1.metric("Matching Listings", f"{res['count']:,}")
+    k2.metric("Best Deal Ratio (Ask ÷ Pred)", f"{top_df.iloc[0]['ratio']:.2f}x")
+    k3.metric("Top Listing", f"{top_df.iloc[0]['ilan_no']} ({top_df.iloc[0]['mahalle_koy']})")
 
-    # Map highlighting Top Best-Value listings
-    m = folium.Map(
-        location=[float(matches["latitude"].mean()), float(matches["longitude"].mean())],
-        zoom_start=13,
-        tiles="OpenStreetMap" if use_osm else None,
-        control_scale=True,
+    m = build_base_leaflet_map(
+        state=state,
+        use_osm=use_osm,
+        show_s2=True,
+        show_index=True,
+        show_value=False,
+        center=(float(top_df["latitude"].mean()), float(top_df["longitude"].mean())),
+        zoom=12,
+        add_legend=True,
     )
-    _add_offline_base_layers(m, use_osm)
-
-    # Background matching listings
-    other = matches.iloc[top_n:]
-    for row in other.itertuples():
-        folium.CircleMarker(
-            location=[float(row.latitude), float(row.longitude)],
-            radius=5,
-            color="#475569",
-            weight=1,
-            fill=True,
-            fill_color="#94a3b8",
-            fill_opacity=0.65,
-            tooltip=f"#{row.rank} {row.parcel_id} | {row.mahalle} | Ratio: {row.ask_to_pred_ratio:.2f}x",
-        ).add_to(m)
-
-    # Highlighted Top-N Best Value Deals
-    for row in top_deals.itertuples():
-        popup_html = (
-            f"<div style='font-family:Segoe UI,Arial,sans-serif;font-size:12px;min-width:215px;'>"
-            f"<strong style='color:#27594f;'>Rank #{row.rank}: {row.parcel_id} ({row.mahalle})</strong><br/>"
-            f"<b>Zoning:</b> {row.imar_durumu} | <b>Area:</b> {row.m2:,.0f} m²<br/>"
-            f"<b>Asking Total:</b> {row.fiyat_tl:,.0f} TL ({row.tl_m2:,.0f} TL/m²)<br/>"
-            f"<b>ML Predicted:</b> {row.pred_total_tl:,.0f} TL ({row.pred_tl_m2:,.0f} TL/m²)<br/>"
-            f"<b>Ask / Pred Ratio:</b> <b>{row.ask_to_pred_ratio:.2f}x</b> ({row.price_diff_pct:+.1f}%)<br/>"
-            f"<b>Price Index:</b> {row.price_index:.1f} | <b>Status:</b> {row.fair_price_status}"
-            f"</div>"
-        )
+    for row in top_df.itertuples():
+        col = CLASS_COLORS.get(str(row.value_class), "#356070")
         folium.Marker(
             location=[float(row.latitude), float(row.longitude)],
-            tooltip=f"#{row.rank} {row.parcel_id} | {row.mahalle} | Ratio: {row.ask_to_pred_ratio:.2f}x ({row.price_diff_pct:+.1f}%)",
-            popup=folium.Popup(popup_html, max_width=290),
-            icon=_folium_calm_pin(color="#3c7568", label=str(row.rank)),
+            tooltip=f"#{row.rank} {row.ilan_no} ({row.mahalle_koy}) | {row.imar} | Ratio: {row.ratio:.2f}x",
+            popup=folium.Popup(_listing_popup_html(row), max_width=310),
+            icon=_folium_calm_pin(color=col, label=str(row.rank)),
         ).add_to(m)
 
-    st_folium(
-        m,
-        height=430,
-        use_container_width=True,
-        returned_objects=[],
-        key="best_value_map",
-    )
+    folium.LayerControl(collapsed=True).add_to(m)
+    st_folium(m, height=450, use_container_width=True, returned_objects=[], key="real_search_map")
 
-    st.markdown(f"#### Ranked Best-Value Listings (Top {min(len(matches), 50)} shown)")
-    display_cols = [
-        "rank",
-        "parcel_id",
-        "mahalle",
-        "imar_durumu",
-        "m2",
-        "fiyat_tl",
-        "tl_m2",
-        "pred_tl_m2",
-        "price_index",
-        "ask_to_pred_ratio",
-        "price_diff_pct",
-        "fair_price_status",
-    ]
+    st.markdown(f"#### Top {len(top_df)} Best-Value Listings")
+    cols = ["rank", "ilan_no", "mahalle_koy", "imar", "area_m2", "fiyat_tl", "unit_tl_m2", "pred_cv_tl_m2", "price_index", "ratio", "value_class"]
     st.dataframe(
-        matches[display_cols].head(50).rename(
+        top_df[cols].rename(
             columns={
-                "rank": "Rank",
-                "parcel_id": "Parcel ID",
-                "mahalle": "Mahalle",
-                "imar_durumu": "Zoning",
-                "m2": "Area (m²)",
-                "fiyat_tl": "Asking Total (TL)",
-                "tl_m2": "Ask (TL/m²)",
-                "pred_tl_m2": "Pred (TL/m²)",
+                "rank": "#",
+                "ilan_no": "Listing",
+                "mahalle_koy": "Mahalle / Köy",
+                "imar": "İmar",
+                "area_m2": "Area (m²)",
+                "fiyat_tl": "Asking (TL)",
+                "unit_tl_m2": "Ask (TL/m²)",
+                "pred_cv_tl_m2": "Pred CV (TL/m²)",
                 "price_index": "Price Index",
-                "ask_to_pred_ratio": "Ask/Pred Ratio",
-                "price_diff_pct": "Diff (%)",
-                "fair_price_status": "Verdict",
+                "ratio": "Ask/Pred",
+                "value_class": "Class",
             }
         ),
         width="stretch",
@@ -1253,510 +1067,487 @@ def page_best_value_search(state: Dict[str, Any], use_osm: bool) -> None:
 
 
 # ---------------------------------------------------------------------------
-# PAGE 4: What-If Scenario Simulation
+# PAGE 4: What-If Scenarios (Facility + Parcel Rules)
 # ---------------------------------------------------------------------------
-def page_what_if(state: Dict[str, Any]) -> None:
-    st.subheader(":material/tune: What-If Scenario Simulation")
-    st.caption(
-        "Simulate zoning upgrades (`kaks_emsal`, `gabari`, `imar_durumu`) or urban infrastructure "
-        "projects (new park, new public transit station, improved road access) and evaluate the "
-        "immediate predicted valuation impact."
+def page_scenarios(state: Dict[str, Any], use_osm: bool) -> None:
+    st.subheader(":material/tune: What-If Planning & Parcel Scenarios")
+
+    tab_fac, tab_par = st.tabs(
+        [
+            ":material/add_location_alt: A. New Public Facility Scenario (30 m Spatial Impact)",
+            ":material/edit_location_alt: B. Parcel Rule Change Scenario (İmar / Emsal / Gabari)",
+        ]
     )
 
-    df = state["df"]
-    median_tl_m2 = state["median_pred_tl_m2"]
-
-    parcel_options = [
-        f"{r.parcel_id} | {r.mahalle} | {r.imar_durumu} | {r.m2:,.0f} m² | Emsal {r.kaks_emsal:.2f}"
-        for r in df.itertuples()
-    ]
-    chosen = st.selectbox("Select Baseline Parcel", parcel_options)
-    pid = chosen.split(" | ")[0]
-    base_row = df[df["parcel_id"] == pid].iloc[0]
-
-    base_pred_tl_m2 = float(base_row["pred_tl_m2"])
-    base_pred_total = float(base_row["pred_total_tl"])
-    base_index = float(base_row["price_index"])
-
-    left, right = st.columns([1.15, 1.15], gap="large")
-
-    with left:
-        st.markdown("#### 1. Modify Parcel & Infrastructure Parameters")
-
-        new_imar = st.selectbox(
-            "Zoning (imar_durumu)",
-            options=utils.ALLOWED_IMAR,
-            index=utils.ALLOWED_IMAR.index(str(base_row["imar_durumu"]))
-            if str(base_row["imar_durumu"]) in utils.ALLOWED_IMAR
-            else 0,
+    with tab_fac:
+        st.caption(
+            "Place a new **Transit Station, Park, School, or Hospital** anywhere inside Safranbolu. "
+            "Euclidean distances are recomputed locally on the 30 m grid and the predicted land value change (%) is mapped."
         )
-        new_tapu = st.selectbox(
-            "Title Deed (tapu_durumu)",
-            options=utils.ALLOWED_TAPU,
-            index=utils.ALLOWED_TAPU.index(str(base_row["tapu_durumu"]))
-            if str(base_row["tapu_durumu"]) in utils.ALLOWED_TAPU
-            else 0,
-        )
-        base_kaks = float(base_row["kaks_emsal"])
-        base_gabari = float(base_row["gabari"])
-        kaks_max = max(3.0, math.ceil(base_kaks * 2.0) / 2.0)
-        gabari_max = max(24.5, math.ceil(base_gabari + 5.0))
+        c1, c2, c3, c4 = st.columns([1.0, 1.0, 1.2, 0.9])
+        with c1:
+            sc_lat = st.number_input("Facility Latitude", value=41.25450, min_value=41.10, max_value=41.55, format="%.5f", step=0.005, key="sc_fac_lat")
+        with c2:
+            sc_lon = st.number_input("Facility Longitude", value=32.72500, min_value=32.55, max_value=33.00, format="%.5f", step=0.005, key="sc_fac_lon")
+        with c3:
+            kind_map = {
+                "Metro / Transit Station": "transit",
+                "Public Park": "park",
+                "School": "school",
+                "Hospital": "hospital",
+            }
+            kind_lbl = st.selectbox("Facility Type", list(kind_map.keys()))
+            kind = kind_map[kind_lbl]
+        with c4:
+            rad_km = st.slider("Analysis Radius (km)", 1, 12, 5)
 
-        new_kaks = st.slider(
-            f"FAR / Emsal (Baseline: {base_kaks:.2f})",
-            min_value=0.0,
-            max_value=float(kaks_max),
-            value=float(np.clip(base_kaks, 0.0, kaks_max)),
-            step=0.05,
-            key=f"wi_kaks_{pid}",
-        )
-        new_gabari = st.slider(
-            f"Max Height / Gabari m (Baseline: {base_gabari:.1f} m)",
-            min_value=0.0,
-            max_value=float(gabari_max),
-            value=float(np.clip(base_gabari, 0.0, gabari_max)),
-            step=0.5,
-            key=f"wi_gabari_{pid}",
-        )
+        if st.button("Run 30 m Facility Scenario", type="primary", icon=":material/play_arrow:", width="stretch"):
+            with st.spinner("Recomputing 30 m distances and predicting LightGBM impact..."):
+                try:
+                    sc_res = core.scenario_facility(float(sc_lat), float(sc_lon), kind=kind, radius_km=float(rad_km))
+                    # Encode scenario PNG into memory and immediately remove temporary PNG to keep repo clean
+                    sc_uri, sc_path = get_overlay_uri(sc_res["overlay"]["url"], prefer_jpeg=False)
+                    if sc_path.exists() and sc_path.name.startswith("scenario_"):
+                        sc_path.unlink(missing_ok=True)
+                    st.session_state["last_facility_scenario"] = {**sc_res, "overlay_uri": sc_uri, "kind_lbl": kind_lbl}
+                except ValueError as exc:
+                    st.error(str(exc), icon=":material/error:")
 
-        st.markdown("**Urban Infrastructure Interventions (Quick Presets & Distance Sliders):**")
-        p1, p2 = st.columns(2)
-        add_park = p1.checkbox(":material/park: Add New Park Nearby (150 m)", key=f"wi_park_cb_{pid}")
-        add_transit = p2.checkbox(":material/directions_bus: Add Public Transit Stop (150 m)", key=f"wi_bus_cb_{pid}")
+        sc_out = st.session_state.get("last_facility_scenario")
+        if sc_out is not None:
+            k1, k2, k3 = st.columns(3)
+            k1.metric("Simulated Facility", sc_out["kind_lbl"])
+            k2.metric("Max Local Value Increase", f"{sc_out['max_change_pct']:+.2f} %")
+            k3.metric("Listings Affected (≥ 0.5%)", f"{sc_out['n_affected']:,}")
 
-        base_park_d = max(0.0, float(base_row["dist_park_m"]))
-        base_bus_d = max(0.0, float(base_row["dist_bus_stop_m"]))
-        base_road_d = max(0.0, float(base_row["dist_main_road_m"]))
+            m_col, t_col = st.columns([1.65, 1.0], gap="medium")
+            with m_col:
+                sm = build_base_leaflet_map(
+                    state=state,
+                    use_osm=use_osm,
+                    show_s2=True,
+                    show_index=False,
+                    show_value=False,
+                    center=(sc_out["lat"], sc_out["lon"]),
+                    zoom=12,
+                    add_legend=False,
+                )
+                if sc_out.get("overlay_uri"):
+                    folium.raster_layers.ImageOverlay(
+                        name=f"Scenario Change (±{sc_out['overlay']['lim']}%)",
+                        image=sc_out["overlay_uri"],
+                        bounds=sc_out["overlay"]["bounds"],
+                        opacity=0.88,
+                        zindex=10,
+                    ).add_to(sm)
+                folium.Marker(
+                    location=[sc_out["lat"], sc_out["lon"]],
+                    tooltip=f"Proposed New {sc_out['kind_lbl']}",
+                    icon=_folium_calm_pin("#12324a"),
+                ).add_to(sm)
+                folium.LayerControl(collapsed=True).add_to(sm)
+                st_folium(sm, height=420, use_container_width=True, returned_objects=[], key="facility_scenario_map")
+                st.caption(f"Color scale: Red = value increase, Blue = value decrease (±{sc_out['overlay']['lim']}%).")
 
-        target_park_d = min(150.0, base_park_d) if add_park else base_park_d
-        target_bus_d = min(150.0, base_bus_d) if add_transit else base_bus_d
+            with t_col:
+                st.markdown("#### Distance-Ring Impact Summary")
+                ring_rows = [
+                    {
+                        "Distance Ring": k.replace("within_", "≤ "),
+                        "Before (TL/m²)": round(v["mean_before"], 1),
+                        "After (TL/m²)": round(v["mean_after"], 1),
+                        "Mean Change (%)": f"{v['mean_change_pct']:+.2f}%",
+                    }
+                    for k, v in sc_out["stats"].items()
+                ]
+                st.dataframe(pd.DataFrame(ring_rows), width="stretch", hide_index=True)
 
-        park_max = max(5000.0, math.ceil(base_park_d / 50.0) * 50.0)
-        bus_max = max(5000.0, math.ceil(base_bus_d / 50.0) * 50.0)
-        road_max = max(5000.0, math.ceil(base_road_d / 50.0) * 50.0)
+                if sc_out["affected_listings"]:
+                    st.markdown("#### Most Affected Listings")
+                    aff_df = pd.DataFrame(sc_out["affected_listings"][:12])[["ilan_no", "change_pct"]].rename(
+                        columns={"ilan_no": "Listing", "change_pct": "Change (%)"}
+                    )
+                    st.dataframe(aff_df, width="stretch", hide_index=True)
 
-        new_dist_park = st.slider(
-            f"Distance to Nearest Park (Baseline: {base_park_d:,.0f} m)",
-            min_value=0.0,
-            max_value=float(park_max),
-            value=float(np.clip(target_park_d, 0.0, park_max)),
-            step=25.0,
-            key=f"wi_park_{pid}_{add_park}",
-        )
-        new_dist_bus = st.slider(
-            f"Distance to Public Transport Stop (Baseline: {base_bus_d:,.0f} m)",
-            min_value=0.0,
-            max_value=float(bus_max),
-            value=float(np.clip(target_bus_d, 0.0, bus_max)),
-            step=25.0,
-            key=f"wi_bus_{pid}_{add_transit}",
-        )
-        new_dist_road = st.slider(
-            f"Distance to Main Road (Baseline: {base_road_d:,.0f} m)",
-            min_value=0.0,
-            max_value=float(road_max),
-            value=float(np.clip(base_road_d, 0.0, road_max)),
-            step=25.0,
-            key=f"wi_road_{pid}",
-        )
-
-    # Run Scenario Prediction
-    scen_row = base_row.copy()
-    scen_row["imar_durumu"] = new_imar
-    scen_row["tapu_durumu"] = new_tapu
-    scen_row["kaks_emsal"] = float(new_kaks)
-    scen_row["gabari"] = float(new_gabari)
-    scen_row["dist_park_m"] = float(new_dist_park)
-    scen_row["dist_bus_stop_m"] = float(new_dist_bus)
-    scen_row["dist_main_road_m"] = float(new_dist_road)
-    if add_park:
-        scen_row["ndvi"] = min(0.80, float(base_row["ndvi"]) + 0.08)
-
-    scen_pred_tl_m2 = float(utils.predict_tl_m2(state["model"], pd.DataFrame([scen_row]))[0])
-    scen_pred_total = round(scen_pred_tl_m2 * float(base_row["m2"]), 0)
-    scen_index = round((scen_pred_tl_m2 / max(median_tl_m2, 1.0)) * 100.0, 1)
-
-    delta_unit = scen_pred_tl_m2 - base_pred_tl_m2
-    delta_total = scen_pred_total - base_pred_total
-    pct_change = (delta_unit / max(base_pred_tl_m2, 1.0)) * 100.0
-    delta_index = scen_index - base_index
-
-    with right:
-        st.markdown("#### 2. Scenario Valuation Impact")
-        r1, r2 = st.columns(2)
-        r1.metric("Baseline Predicted TL/m²", fmt_tl_m2(base_pred_tl_m2))
-        r2.metric(
-            "Simulated Predicted TL/m²",
-            fmt_tl_m2(scen_pred_tl_m2),
-            delta=f"{pct_change:+.1f}% ({delta_unit:+,.0f} TL/m²)",
-        )
-
-        r3, r4 = st.columns(2)
-        r3.metric("Baseline Total Value", fmt_tl(base_pred_total))
-        r4.metric(
-            "Simulated Total Value",
-            fmt_tl(scen_pred_total),
-            delta=f"{delta_total:+,.0f} TL",
-        )
-
-        r5, r6 = st.columns(2)
-        r5.metric("Baseline Price Index", f"{base_index:.1f}")
-        r6.metric(
-            "Simulated Price Index",
-            f"{scen_index:.1f}",
-            delta=f"{delta_index:+.1f} pts",
-        )
-
-        chart_df = pd.DataFrame(
-            [
-                {"Scenario": "Baseline", "Predicted TL/m²": base_pred_tl_m2, "Color": "#7c93a3"},
-                {
-                    "Scenario": "Simulated What-If",
-                    "Predicted TL/m²": scen_pred_tl_m2,
-                    "Color": "#3c7568" if delta_unit >= 0 else "#965757",
-                },
-            ]
-        )
-        bar = (
-            alt.Chart(chart_df)
-            .mark_bar(width=65, cornerRadiusTopLeft=6, cornerRadiusTopRight=6)
-            .encode(
-                x=alt.X("Scenario:N", title=""),
-                y=alt.Y("Predicted TL/m²:Q", title="Predicted Land Value (TL/m²)"),
-                color=alt.Color("Color:N", scale=None, legend=None),
-                tooltip=["Scenario", alt.Tooltip("Predicted TL/m²:Q", format=",.0f")],
-            )
-            .properties(height=270, title="Baseline vs. What-If Predicted Unit Value")
-        )
-        st.altair_chart(bar, width="stretch")
-
-        # Summary of modified features
-        changes = []
-        if new_imar != str(base_row["imar_durumu"]):
-            changes.append(f"Zoning: {base_row['imar_durumu']} → **{new_imar}**")
-        if new_tapu != str(base_row["tapu_durumu"]):
-            changes.append(f"Deed: {base_row['tapu_durumu']} → **{new_tapu}**")
-        if abs(new_kaks - float(base_row["kaks_emsal"])) > 1e-6:
-            changes.append(f"KAKS/Emsal: {base_row['kaks_emsal']:.2f} → **{new_kaks:.2f}**")
-        if abs(new_gabari - float(base_row["gabari"])) > 1e-6:
-            changes.append(f"Gabari: {base_row['gabari']:.1f} m → **{new_gabari:.1f} m**")
-        if abs(new_dist_park - base_park_d) > 1.0:
-            changes.append(f"Park Distance: {base_park_d:,.0f} m → **{new_dist_park:,.0f} m**")
-        if abs(new_dist_bus - base_bus_d) > 1.0:
-            changes.append(f"Transit Distance: {base_bus_d:,.0f} m → **{new_dist_bus:,.0f} m**")
-        if abs(new_dist_road - base_road_d) > 1.0:
-            changes.append(f"Main Road Distance: {base_road_d:,.0f} m → **{new_dist_road:,.0f} m**")
-
-        if changes:
-            st.info("**Active Scenario Modifications:**\n- " + "\n- ".join(changes))
+    with tab_par:
+        st.caption("Simulate changing a parcel's zoning (`imar`), Floor Area Ratio (`emsal`), height (`gabari_m`), or deed status at any Safranbolu coordinate.")
+        df = get_listings_df()
+        use_listing = st.checkbox("Start from an existing listing's location", value=True)
+        if use_listing:
+            l_opts = [f"{r.ilan_no} — {r.mahalle_koy} ({r.imar}, {r.area_m2:,.0f} m²)" for r in df.itertuples()]
+            sel_l = st.selectbox("Baseline Listing", l_opts, key="sp_list_sel")
+            row = df[df["ilan_no"].astype(str) == sel_l.split(" — ")[0]].iloc[0]
+            def_lat, def_lon = float(row["latitude"]), float(row["longitude"])
+            def_imar, def_area = str(row["imar"]), float(row["area_m2"])
         else:
-            st.caption("Adjust any slider or checkbox on the left to simulate a scenario.")
+            def_lat, def_lon, def_imar, def_area = 41.2508, 32.6930, "Arsa", 1000.0
+
+        left, right = st.columns(2, gap="large")
+        with left:
+            st.markdown("#### Baseline vs. Proposed Parcel Rules")
+            p_lat = st.number_input("Latitude", value=def_lat, min_value=41.10, max_value=41.55, format="%.5f", key=f"sp_lat_{def_lat:.5f}")
+            p_lon = st.number_input("Longitude", value=def_lon, min_value=32.55, max_value=33.00, format="%.5f", key=f"sp_lon_{def_lon:.5f}")
+            p_area = st.number_input("Area (m²)", min_value=50.0, max_value=200000.0, value=def_area, step=50.0, key=f"sp_area_{def_area:.0f}")
+
+            b_c1, b_c2 = st.columns(2)
+            cur_imar = b_c1.selectbox("Current İmar", core.IMAR_CLASSES, index=core.IMAR_CLASSES.index(def_imar) if def_imar in core.IMAR_CLASSES else 0)
+            new_imar = b_c2.selectbox("Proposed İmar", core.IMAR_CLASSES, index=core.IMAR_CLASSES.index("Konut") if "Konut" in core.IMAR_CLASSES else 0)
+
+            e_c1, e_c2 = st.columns(2)
+            cur_emsal = e_c1.number_input("Current Emsal", 0.0, 5.0, 0.0, step=0.05)
+            new_emsal = e_c2.number_input("Proposed Emsal", 0.0, 5.0, 0.6, step=0.05)
+
+            g_c1, g_c2 = st.columns(2)
+            cur_gab = g_c1.number_input("Current Gabari (m)", 0.0, 50.0, 0.0, step=0.5)
+            new_gab = g_c2.number_input("Proposed Gabari (m)", 0.0, 50.0, 9.5, step=0.5)
+
+        with right:
+            st.markdown("#### Predicted Valuation Impact")
+            try:
+                sp = core.scenario_parcel(
+                    float(p_lat),
+                    float(p_lon),
+                    {"imar": cur_imar, "area_m2": float(p_area), "emsal": float(cur_emsal), "gabari_m": float(cur_gab), "hisseli": 0},
+                    {"imar": new_imar, "emsal": float(new_emsal), "gabari_m": float(new_gab)},
+                )
+                bef, aft = sp["before"], sp["after"]
+                r1, r2 = st.columns(2)
+                r1.metric("Baseline TL/m²", fmt_tl_m2(bef["pred_tl_m2"]))
+                r2.metric("Proposed TL/m²", fmt_tl_m2(aft["pred_tl_m2"]), delta=f"{sp['change_pct']:+.2f}%")
+
+                r3, r4 = st.columns(2)
+                r3.metric("Baseline Total", fmt_tl(bef["pred_total_tl"]))
+                r4.metric("Proposed Total", fmt_tl(aft["pred_total_tl"]), delta=f"{aft['pred_total_tl'] - bef['pred_total_tl']:+,.0f} TL")
+
+                cdf = pd.DataFrame(
+                    [
+                        {"Scenario": "Baseline", "TL/m²": bef["pred_tl_m2"], "Color": "#7c93a3"},
+                        {"Scenario": "Proposed Rules", "TL/m²": aft["pred_tl_m2"], "Color": "#1a9850" if sp["change_pct"] >= 0 else "#d73027"},
+                    ]
+                )
+                bar = (
+                    alt.Chart(cdf)
+                    .mark_bar(width=65, cornerRadiusTopLeft=6, cornerRadiusTopRight=6)
+                    .encode(
+                        x=alt.X("Scenario:N", title=""),
+                        y=alt.Y("TL/m²:Q", title="Predicted Unit Value (TL/m²)"),
+                        color=alt.Color("Color:N", scale=None, legend=None),
+                        tooltip=["Scenario", alt.Tooltip("TL/m²:Q", format=",.0f")],
+                    )
+                    .properties(height=260)
+                )
+                st.altair_chart(bar, width="stretch")
+            except ValueError as exc:
+                st.error(str(exc), icon=":material/error:")
 
 
 # ---------------------------------------------------------------------------
 # PAGE 5: Upload New Data & Retrain Model
 # ---------------------------------------------------------------------------
-def page_upload_and_retrain(state: Dict[str, Any]) -> None:
+def page_upload_retrain(state: Dict[str, Any]) -> None:
     st.subheader(":material/upload_file: Upload New Data & Retrain Model")
     st.caption(
-        "Upload new validated Safranbolu parcel observations (CSV or GeoJSON) to expand "
-        "the dataset, retrain the ML model locally, and regenerate all valuation & Price Index maps."
+        "Upload validated Safranbolu parcel listings or new facility points (CSV / GeoJSON) and retrain "
+        "Random Forest, XGBoost, and LightGBM with 5-fold 3 km spatial block cross-validation."
     )
 
-    col_tmpl, col_rules = st.columns([1.0, 1.3], gap="medium")
-    with col_tmpl:
-        st.markdown("#### 1. Download CSV Template")
-        st.write(
-            "Use this clean template matching the required schema "
-            "(strictly excludes `url`, `ilan_no`, and personal contact fields)."
+    col_l, col_f = st.columns(2, gap="medium")
+
+    with col_l:
+        st.markdown("#### 1. Upload New Listings (Labels)")
+        st.caption(
+            f"Required: `latitude, longitude, area_m2, fiyat_tl, imar`. "
+            f"Valid `imar`: `{', '.join(core.IMAR_CLASSES)}`. No seller names or phone numbers."
         )
-        template_csv = utils.generate_upload_template_csv()
+        tmpl_l = pd.DataFrame(
+            [{"latitude": 41.2500, "longitude": 32.7000, "area_m2": 1200, "fiyat_tl": 2400000,
+              "imar": "Arsa", "emsal": 0.3, "gabari_m": 6.5, "hisseli": 0, "ilan_tarihi": "2026-12-20"}]
+        )
         st.download_button(
-            label="Download Safranbolu CSV Template",
-            data=template_csv.encode("utf-8-sig"),
-            file_name="safranbolu_parcel_upload_template.csv",
+            "Download Listing Template (CSV)",
+            data=tmpl_l.to_csv(index=False).encode("utf-8-sig"),
+            file_name="listing_template.csv",
             mime="text/csv",
             icon=":material/download:",
             width="stretch",
         )
+        up_l = st.file_uploader("Upload Listings CSV or GeoJSON", type=["csv", "geojson", "json"], key="up_listings_file")
+        if up_l is not None and st.button("Validate & Store Listings", icon=":material/check_circle:", width="stretch"):
+            try:
+                res = core.upload_listings(up_l.getvalue(), up_l.name)
+                if res.get("ok"):
+                    st.success(res["message"], icon=":material/check_circle:")
+                else:
+                    st.error("Upload rejected:", icon=":material/error:")
+                    for e in res.get("errors", []):
+                        st.markdown(f"- :material/close: {e}")
+            except Exception as exc:
+                st.error(f"Could not parse file: {exc}", icon=":material/error:")
 
-    with col_rules:
-        st.markdown("#### Validation Rules Applied Locally")
-        st.markdown(
-            f"""
-            - **Required Columns:** `latitude`, `longitude`, `mahalle`, `imar_durumu`, `m2`, `fiyat_tl`, `kaks_emsal`, `gabari`
-            - **Allowed `imar_durumu`:** `{', '.join(utils.ALLOWED_IMAR)}`
-            - **Safranbolu Bounds:** Lat `{utils.SAFRANBOLU_BOUNDS['lat_min']}–{utils.SAFRANBOLU_BOUNDS['lat_max']}`, Lon `{utils.SAFRANBOLU_BOUNDS['lon_min']}–{utils.SAFRANBOLU_BOUNDS['lon_max']}`
-            - **Privacy Guard:** Files containing `url`, `ilan_url`, `ilan_no`, `phone`, `telefon`, or `email` are automatically rejected.
-            """
+    with col_f:
+        st.markdown("#### 2. Upload New Facility Feature Points")
+        st.caption(
+            "Add new parks, transit stops, schools, or hospitals (`latitude, longitude, name` CSV or GeoJSON). "
+            "The chosen distance band in `features.tif` is recomputed locally."
         )
+        tmpl_f = pd.DataFrame([{"latitude": 41.2550, "longitude": 32.6900, "name": "New park"}])
+        st.download_button(
+            "Download Feature Template (CSV)",
+            data=tmpl_f.to_csv(index=False).encode("utf-8-sig"),
+            file_name="feature_template.csv",
+            mime="text/csv",
+            icon=":material/download:",
+            width="stretch",
+        )
+        layer_opts = [k for k in core.UPLOAD_LAYER_FILES if k != "dist_main_road"]
+        sel_layer = st.selectbox("Distance Layer to Update", layer_opts)
+        up_f = st.file_uploader("Upload Feature Points CSV or GeoJSON", type=["csv", "geojson", "json"], key="up_features_file")
+        if up_f is not None and st.button("Validate & Update Feature Layer", icon=":material/layers:", width="stretch"):
+            try:
+                res = core.upload_feature_layer(up_f.getvalue(), up_f.name, sel_layer)
+                if res.get("ok"):
+                    st.success(res["message"], icon=":material/check_circle:")
+                else:
+                    st.error("Upload rejected:", icon=":material/error:")
+                    for e in res.get("errors", []):
+                        st.markdown(f"- :material/close: {e}")
+            except Exception as exc:
+                st.error(f"Could not update layer: {exc}", icon=":material/error:")
 
     st.divider()
-    st.markdown("#### 2. Upload & Validate New Parcel File")
-    uploaded = st.file_uploader(
-        "Upload CSV or GeoJSON",
-        type=["csv", "geojson", "json"],
-        help="All validation and model retraining run 100% locally.",
+    st.markdown("#### 3. Retrain Spatial-CV Models & Regenerate 30 m Maps")
+    meta = state["meta"]
+    met = meta["metrics"]
+    st.info(
+        f"**Current Active Model:** `{meta['model']} {meta['version']}` ({meta['date']}) · "
+        f"**n = {meta['n_train']}** · **R² (log) = {met['R2_log']:.3f}** · "
+        f"**R² = {met['R2']:.3f}** · **RMSE = {met['RMSE_TL_m2']:,.0f} TL/m²**",
+        icon=":material/model_training:",
     )
 
-    validated_df: Optional[pd.DataFrame] = None
-    if uploaded is not None:
-        validated_df, errors, warnings = utils.validate_uploaded_data(
-            file_name=uploaded.name,
-            file_bytes=uploaded.getvalue(),
-            reference_df=state["df"],
+    if st.button("Retrain Model & Refresh 30 m Maps (~30–60 s)", type="primary", icon=":material/autorenew:", width="stretch"):
+        with st.spinner("Running 5-fold 3 km spatial block CV across RF, XGBoost & LightGBM and regenerating 30 m maps..."):
+            rt = core.retrain()
+            encode_overlay_data_uri.clear()
+            st.session_state["last_retrain_result"] = rt
+        st.success(
+            f"Model updated to **{rt['after']['model']} {rt['after']['version']}** ({rt['after']['date']}). "
+            "30 m maps, Price Index, and listing predictions were regenerated.",
+            icon=":material/check_circle:",
         )
-        if errors:
-            st.error(
-                "Validation failed — please fix the issue(s) below and re-upload:",
-                icon=":material/error:",
-            )
-            for err in errors:
-                st.markdown(f"- :material/close: {err}")
-        elif validated_df is not None:
-            st.success(
-                f"Validation passed! **{len(validated_df)}** new parcel(s) verified within "
-                "Safranbolu bounds and ready for local retraining.",
-                icon=":material/check_circle:",
-            )
-            for warn in warnings:
-                st.warning(warn, icon=":material/info:")
-            st.dataframe(
-                validated_df[
-                    [
-                        "parcel_id",
-                        "latitude",
-                        "longitude",
-                        "mahalle",
-                        "imar_durumu",
-                        "m2",
-                        "fiyat_tl",
-                        "tl_m2",
-                        "kaks_emsal",
-                        "gabari",
-                        "tapu_durumu",
-                    ]
-                ],
-                width="stretch",
-                hide_index=True,
-            )
 
-            if st.button(
-                "Retrain Model with Validated Data",
-                type="primary",
-                icon=":material/autorenew:",
-                width="stretch",
-            ):
-                with st.spinner("Retraining local Random Forest model and regenerating Price Index maps..."):
-                    new_state, comparison = utils.retrain_with_new_data(state, validated_df)
-                    st.session_state["dss_state"] = new_state
-                    st.session_state["last_retrain_comparison"] = comparison
-                st.success(
-                    f"Model retrained locally! Active version is now "
-                    f"**{comparison['after_version']}** ({comparison['after_timestamp']}). "
-                    "All maps and predictions have been regenerated."
-                )
-
-    # Display Before vs. After Accuracy Comparison if retraining occurred
-    comp = st.session_state.get("last_retrain_comparison")
-    if comp is not None:
-        st.divider()
-        st.markdown("#### 3. Before vs. After Retraining Comparison")
-        c1, c2, c3 = st.columns(3)
-        c1.metric("New Model Version", comp["after_version"], delta=f"was {comp['before_version']}")
-        c2.metric("Retraining Timestamp", comp["after_timestamp"])
-        c3.metric("Total Parcels", f"{comp['after_n']:,}", delta=f"+{comp['added_n']} added")
-
-        comp_table = pd.DataFrame(
+    rt = st.session_state.get("last_retrain_result")
+    if rt is not None:
+        bef, aft = rt["before"], rt["after"]
+        comp_tbl = pd.DataFrame(
             [
                 {
-                    "Metric": "Model Version",
-                    "Before Update": comp["before_version"],
-                    "After Update": comp["after_version"],
-                    "Change": "Updated",
+                    "Stage": "Before",
+                    "Version": bef["version"],
+                    "Date": bef["date"],
+                    "Best Model": bef["model"],
+                    "n": bef["n_train"],
+                    "R² (TL/m²)": round(bef["metrics"]["R2"], 4),
+                    "R² (log)": round(bef["metrics"]["R2_log"], 4),
+                    "RMSE (TL/m²)": round(bef["metrics"]["RMSE_TL_m2"], 1),
                 },
                 {
-                    "Metric": "Timestamp",
-                    "Before Update": comp["before_timestamp"],
-                    "After Update": comp["after_timestamp"],
-                    "Change": "—",
-                },
-                {
-                    "Metric": "Dataset Size (Parcels)",
-                    "Before Update": f"{comp['before_n']:,}",
-                    "After Update": f"{comp['after_n']:,}",
-                    "Change": f"+{comp['added_n']:,}",
-                },
-                {
-                    "Metric": "R² (Test Set)",
-                    "Before Update": f"{comp['before_r2']:.4f}",
-                    "After Update": f"{comp['after_r2']:.4f}",
-                    "Change": f"{comp['after_r2'] - comp['before_r2']:+.4f}",
-                },
-                {
-                    "Metric": "RMSE (TL/m²)",
-                    "Before Update": f"{comp['before_rmse']:,.2f}",
-                    "After Update": f"{comp['after_rmse']:,.2f}",
-                    "Change": f"{comp['after_rmse'] - comp['before_rmse']:+,.2f}",
-                },
-                {
-                    "Metric": "MAE (TL/m²)",
-                    "Before Update": f"{comp['before_mae']:,.2f}",
-                    "After Update": f"{comp['after_mae']:,.2f}",
-                    "Change": f"{comp['after_mae'] - comp['before_mae']:+,.2f}",
-                },
-                {
-                    "Metric": "Study-Area Median (TL/m²)",
-                    "Before Update": f"{comp['before_median_tl_m2']:,.0f}",
-                    "After Update": f"{comp['after_median_tl_m2']:,.0f}",
-                    "Change": f"{comp['after_median_tl_m2'] - comp['before_median_tl_m2']:+,.0f}",
+                    "Stage": "After",
+                    "Version": aft["version"],
+                    "Date": aft["date"],
+                    "Best Model": aft["model"],
+                    "n": aft["n_train"],
+                    "R² (TL/m²)": round(aft["metrics"]["R2"], 4),
+                    "R² (log)": round(aft["metrics"]["R2_log"], 4),
+                    "RMSE (TL/m²)": round(aft["metrics"]["RMSE_TL_m2"], 1),
                 },
             ]
         )
-        st.dataframe(comp_table, width="stretch", hide_index=True)
-
-        if comp["persisted_to_disk"]:
-            st.caption("Updated dataset, model (`model/best_model.pkl`), and metrics saved locally with backup.")
-        else:
-            st.caption("Running in Demo Mode: retrained model and updated predictions are active across all tabs in this session without overwriting real-data slots.")
-
-    # Model History & Feature Importance
-    st.divider()
-    h_col, imp_col = st.columns([1.15, 1.0], gap="medium")
-    with h_col:
-        st.markdown("#### :material/history: Model Version History")
-        hist_df = pd.DataFrame(st.session_state["dss_state"]["retrain_history"])
-        st.dataframe(hist_df, width="stretch", hide_index=True)
-
-    with imp_col:
-        st.markdown("#### :material/bar_chart: Top Feature Importances")
-        fi = st.session_state["dss_state"]["metrics"].get("feature_importances", {})
-        if fi:
-            fi_df = pd.DataFrame(
-                [{"Feature": k, "Importance": v} for k, v in list(fi.items())[:10]]
-            )
-            chart = (
-                alt.Chart(fi_df)
-                .mark_bar(color="#356070", cornerRadiusTopRight=4, cornerRadiusBottomRight=4)
-                .encode(
-                    y=alt.Y("Feature:N", sort="-x", title=""),
-                    x=alt.X("Importance:Q", title="Relative Importance"),
-                    tooltip=["Feature", alt.Tooltip("Importance:Q", format=".3f")],
-                )
-                .properties(height=250)
-            )
-            st.altair_chart(chart, width="stretch")
-        else:
-            st.caption("Feature importances are available for tree-based local models.")
+        st.dataframe(comp_tbl, width="stretch", hide_index=True)
 
 
 # ---------------------------------------------------------------------------
-# PAGE 6: Download Valuation Results
+# PAGE 6: Model & Spatial Analysis (CV Comparison, Moran's I, LISA, SHAP)
 # ---------------------------------------------------------------------------
-def page_download_results(state: Dict[str, Any]) -> None:
-    st.subheader(":material/download: Download Valuation Results")
-    st.caption(
-        "Filter the parcel valuation table and export predictions, Fair-Price classifications, "
-        "and Land Price Index results as CSV or GIS-ready GeoJSON."
-    )
+def page_model_analysis(state: Dict[str, Any]) -> None:
+    st.subheader(":material/analytics: Model Comparison & Spatial Analysis")
 
-    df = state["df"]
-    median_tl_m2 = state["median_pred_tl_m2"]
+    comp = pd.read_csv(MODELS / "model_comparison.csv")
+    moran = json.load(open(CFG_ROOT / "docs" / "moran.json", encoding="utf-8"))
+    shap_df = pd.read_csv(MODELS / "shap_importance.csv", index_col=0).rename_axis("Feature").reset_index()
+    hist = core.history()
 
-    c1, c2, c3 = st.columns(3)
+    st.markdown("#### Spatial Block Cross-Validation Comparison (3 km blocks, 5 folds)")
+    st.dataframe(comp, width="stretch", hide_index=True)
+
+    c1, c2 = st.columns(2, gap="medium")
     with c1:
-        imar_sel = st.multiselect(
-            "Filter by Zoning (imar_durumu)",
-            options=utils.ALLOWED_IMAR,
-            default=utils.ALLOWED_IMAR,
-            key="dl_imar",
+        st.markdown("#### Global Moran's I & LISA Spatial Clustering")
+        st.write(
+            f"**Global Moran's I** (`log10(TL/m²)`): **`{moran['moran_I']}`** "
+            f"(expected `{moran['expected_I']}`, z = `{moran['z']}`, pseudo-p = `{moran['p_sim']}`, `{moran['weights']}`)"
         )
+        lisa_parts = " · ".join(f"{k}: **{v}**" for k, v in moran["lisa_counts"].items())
+        st.write(f"**LISA Clusters (p < 0.05):** {lisa_parts}")
+        lisa_img = FIGS / "lisa_map.png"
+        if lisa_img.exists():
+            st.image(str(lisa_img), caption="LISA Spatial Autocorrelation Clusters", width="stretch")
+
     with c2:
-        status_sel = st.multiselect(
-            "Filter by Fair-Price Status",
-            options=["Underpriced", "Fair", "Overpriced"],
-            default=["Underpriced", "Fair", "Overpriced"],
-            key="dl_status",
-        )
+        st.markdown("#### SHAP Feature Importance (Top 15)")
+        shap_img = FIGS / "shap_summary.png"
+        if shap_img.exists():
+            st.image(str(shap_img), caption="SHAP Beeswarm Summary — Best LightGBM Model", width="stretch")
+        st.dataframe(shap_df.head(15), width="stretch", hide_index=True)
+
+    c3, c4 = st.columns(2, gap="medium")
     with c3:
-        idx_min, idx_max = float(df["price_index"].min()), float(df["price_index"].max())
-        lo_idx = float(math.floor(idx_min))
-        hi_idx = max(lo_idx + 1.0, float(math.ceil(idx_max)))
-        idx_range = st.slider(
-            "Land Price Index Range",
-            min_value=lo_idx,
-            max_value=hi_idx,
-            value=(lo_idx, hi_idx),
-        )
+        cv_img = FIGS / "cv_scatter.png"
+        if cv_img.exists():
+            st.image(str(cv_img), caption="Observed vs. Predicted (Spatial Block CV)", width="stretch")
+    with c4:
+        val_img = FIGS / "value_map.png"
+        if val_img.exists():
+            st.image(str(val_img), caption="30 m Predicted Land Value Map (Safranbolu)", width="stretch")
 
-    export_df = df[
-        df["imar_durumu"].isin(imar_sel)
-        & df["fair_price_status"].isin(status_sel)
-        & (df["price_index"] >= idx_range[0])
-        & (df["price_index"] <= idx_range[1])
-    ].copy()
+    if hist:
+        st.markdown("#### :material/history: Model Version History")
+        hist_rows = [
+            {
+                "Version": h["version"],
+                "Date": h["date"],
+                "Model": h["model"],
+                "n": h["n_train"],
+                "R² (TL/m²)": round(h["metrics"]["R2"], 4),
+                "R² (log)": round(h["metrics"]["R2_log"], 4),
+                "RMSE (TL/m²)": round(h["metrics"]["RMSE_TL_m2"], 1),
+                "Note": h.get("note", ""),
+            }
+            for h in hist
+        ]
+        st.dataframe(pd.DataFrame(hist_rows), width="stretch", hide_index=True)
 
-    st.metric("Filtered Records Ready for Export", f"{len(export_df):,} parcels")
 
-    if export_df.empty:
-        st.warning("No rows match the selected export filters.")
-        return
+# ---------------------------------------------------------------------------
+# PAGE 7: Download Results & About
+# ---------------------------------------------------------------------------
+def page_downloads_and_about(state: Dict[str, Any]) -> None:
+    st.subheader(":material/download: Download Valuation Results & System Methodology")
+    df = get_listings_df()
 
-    mah_summary, _ = utils.build_mahalle_summary_and_geojson(export_df, median_tl_m2)
+    # Optional filtered CSV export
+    f1, f2 = st.columns(2)
+    imar_sel = f1.multiselect("Filter Export by İmar", options=core.IMAR_CLASSES, default=core.IMAR_CLASSES, key="dl_imar")
+    cls_sel = f2.multiselect("Filter Export by Value Class", options=["underpriced", "fair", "overpriced"], default=["underpriced", "fair", "overpriced"], key="dl_cls")
+    filt_df = df[df["imar"].isin(imar_sel) & df["value_class"].isin(cls_sel)].copy()
+
+    st.metric("Filtered Listings Ready for CSV Export", f"{len(filt_df):,} / {len(df):,}")
 
     b1, b2, b3 = st.columns(3)
     with b1:
         st.download_button(
-            label="Download Valuation Results (CSV)",
-            data=export_df.to_csv(index=False).encode("utf-8-sig"),
-            file_name="safranbolu_valuation_results.csv",
+            "Filtered Predictions (CSV)",
+            data=filt_df.to_csv(index=False).encode("utf-8-sig"),
+            file_name="safranbolu_listing_predictions_filtered.csv",
             mime="text/csv",
             type="primary",
             icon=":material/download:",
             width="stretch",
         )
     with b2:
-        st.download_button(
-            label="Download GIS Points (GeoJSON)",
-            data=utils.dataframe_to_geojson(export_df).encode("utf-8"),
-            file_name="safranbolu_value_points.geojson",
-            mime="application/geo+json",
-            icon=":material/map:",
-            width="stretch",
-        )
+        vp_path = PROCESSED / "value_points.geojson"
+        if vp_path.exists():
+            st.download_button(
+                "Value Points (GeoJSON)",
+                data=vp_path.read_bytes(),
+                file_name="value_points.geojson",
+                mime="application/geo+json",
+                icon=":material/map:",
+                width="stretch",
+            )
     with b3:
-        st.download_button(
-            label="Download Mahalle Price Index (CSV)",
-            data=mah_summary.to_csv(index=False).encode("utf-8-sig"),
-            file_name="safranbolu_mahalle_price_index.csv",
-            mime="text/csv",
-            icon=":material/table_chart:",
-            width="stretch",
-        )
+        mc_path = MODELS / "model_comparison.csv"
+        if mc_path.exists():
+            st.download_button(
+                "Model Comparison (CSV)",
+                data=mc_path.read_bytes(),
+                file_name="model_comparison.csv",
+                mime="text/csv",
+                icon=":material/table_chart:",
+                width="stretch",
+            )
 
-    st.markdown("#### Preview of Export Data")
-    st.dataframe(export_df.head(100), width="stretch", hide_index=True)
+    g1, g2, g3 = st.columns(3)
+    with g1:
+        pv_tif = PROCESSED / "predicted_value_30m.tif"
+        if pv_tif.exists():
+            st.download_button(
+                "Predicted Value 30 m (GeoTIFF)",
+                data=pv_tif.read_bytes(),
+                file_name="predicted_value_30m.tif",
+                mime="image/tiff",
+                icon=":material/grid_on:",
+                width="stretch",
+            )
+    with g2:
+        pi_tif = PROCESSED / "price_index_30m.tif"
+        if pi_tif.exists():
+            st.download_button(
+                "Price Index 30 m (GeoTIFF)",
+                data=pi_tif.read_bytes(),
+                file_name="price_index_30m.tif",
+                mime="image/tiff",
+                icon=":material/grid_on:",
+                width="stretch",
+            )
+    with g3:
+        mm_path = MODELS / "model_meta.json"
+        if mm_path.exists():
+            st.download_button(
+                "Model Metadata (JSON)",
+                data=mm_path.read_bytes(),
+                file_name="model_meta.json",
+                mime="application/json",
+                icon=":material/data_object:",
+                width="stretch",
+            )
+
+    st.divider()
+    st.markdown("#### Preview of Listing Predictions Table")
+    st.dataframe(filt_df, width="stretch", hide_index=True)
+
+    with st.expander("Methodology, Features & Standalone Architecture", expanded=False, icon=":material/info:"):
+        st.markdown(
+            """
+            - **Data:** 299 TKGM-verified *Satılık Arsa / Tarla* listings in Safranbolu (collected 10–17 Dec 2026; privacy-safe public attributes only).
+            - **27 Features (Stored Locally):** Ad attributes (`imar`, `area_m2`, `emsal`, `gabari`, `hisseli`), Sentinel-2 L2A (22 Oct 2026: NDVI, NDBI, MNDWI), Copernicus GLO-30 DEM (elevation, slope), ESA WorldCover 2021 (built-up/tree/crop shares), GHSL 2000–2020 built-up change, and OpenStreetMap accessibility distances & road density.
+            - **Reference Parcel Map:** 30 m predicted value and price index rasters represent a standardized reference parcel (1,000 m² Arsa, müstakil tapu, emsal 0) so every location in Safranbolu can be compared fairly.
+            - **Standalone Compliance:** All inference, spatial interpolation, scenario recalculation, upload validation, and retraining run 100% locally with zero runtime calls to Google Earth Engine, Google Maps, or third-party APIs.
+            """
+        )
 
 
 # ---------------------------------------------------------------------------
-# Main Application Entrypoint
+# Main Entrypoint
 # ---------------------------------------------------------------------------
 def main() -> None:
-    state = get_system_state()
-    page, use_osm = render_persistent_chrome(state)
+    state = init_backend()
+    page, use_osm = render_chrome(state)
 
     if page == NAV_OPTIONS[0]:
         page_valuation_map(state, use_osm)
     elif page == NAV_OPTIONS[1]:
-        page_fair_price_check(state, use_osm)
+        page_fair_price(state, use_osm)
     elif page == NAV_OPTIONS[2]:
-        page_best_value_search(state, use_osm)
+        page_search_best_value(state, use_osm)
     elif page == NAV_OPTIONS[3]:
-        page_what_if(state)
+        page_scenarios(state, use_osm)
     elif page == NAV_OPTIONS[4]:
-        page_upload_and_retrain(state)
+        page_upload_retrain(state)
     elif page == NAV_OPTIONS[5]:
-        page_download_results(state)
+        page_model_analysis(state)
+    elif page == NAV_OPTIONS[6]:
+        page_downloads_and_about(state)
 
 
 if __name__ == "__main__":
